@@ -92,7 +92,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	updateUsername := username.NewUpdateUsernameHandler(deps.Users)
 	updateBio := bio.NewUpdateBioHandler(deps.Users)
 	updateLocation := location.NewUpdateLocationHandler(deps.Users)
-	updateAvatar := avatar.NewUpdateAvatarHandler(deps.Users)
+	updateAvatar := avatar.NewUpdateAvatarHandler(deps.Users, deps.R2Presigner)
 	createAvatarUpload := avatar.NewCreateAvatarUploadHandler(deps.R2Presigner)
 
 	r.Route("/v1", func(v1 chi.Router) {

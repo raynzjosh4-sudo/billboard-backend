@@ -74,11 +74,19 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 	if r := patch(alice.Tokens.AccessToken, "/v1/me/location", `{"location_label":"Kampala, Uganda"}`); r.Code != http.StatusOK {
 		t.Fatalf("location failed: %d %s", r.Code, r.Body.String())
 	}
+	// Avatar URL must belong to caller's R2 prefix (blocks foreign or another user's URL).
 	if r := patch(alice.Tokens.AccessToken, "/v1/me/avatar", `{"avatar_url":"javascript:alert(1)"}`); r.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for non-https avatar URL, got %d", r.Code)
 	}
-	if r := patch(alice.Tokens.AccessToken, "/v1/me/avatar", `{"avatar_url":"https://cdn.example.com/a.jpg"}`); r.Code != http.StatusOK {
+	if r := patch(alice.Tokens.AccessToken, "/v1/me/avatar", `{"avatar_url":"https://evil.example.com/tracker.jpg"}`); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for foreign avatar URL, got %d: %s", r.Code, r.Body.String())
+	}
+	ownedAvatar := "https://media.billboard.app/avatars/" + alice.User.ID + "/abc-123/high.webp?w=960&h=720"
+	if r := patch(alice.Tokens.AccessToken, "/v1/me/avatar", `{"avatar_url":"`+ownedAvatar+`"}`); r.Code != http.StatusOK {
 		t.Fatalf("avatar failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := patch(bob.Tokens.AccessToken, "/v1/me/avatar", `{"avatar_url":"`+ownedAvatar+`"}`); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when Bob tries to claim Alice's avatar URL, got %d", r.Code)
 	}
 	if r := patch(alice.Tokens.AccessToken, "/v1/me/username", `{"username":"@alice.k"}`); r.Code != http.StatusOK {
 		t.Fatalf("username failed: %d %s", r.Code, r.Body.String())
@@ -136,7 +144,7 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 
 	// Returning Google sign-in must NOT overwrite the user's chosen avatar.
 	reLogin := signInMockUser(t, srv, "mock:alice@billboard.app:Alice")
-	if reLogin.User.AvatarURL != "https://cdn.example.com/a.jpg" {
+	if reLogin.User.AvatarURL != ownedAvatar {
 		t.Fatalf("expected custom avatar preserved across Google re-login, got %q", reLogin.User.AvatarURL)
 	}
 }
