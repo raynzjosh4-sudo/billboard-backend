@@ -87,9 +87,9 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 		t.Fatalf("expected 409 on taken username, got %d: %s", r.Code, r.Body.String())
 	}
 
-	// Avatar presigned upload endpoint validates MIME type & size and signs R2 PUT URL.
+	// Avatar 3-tier presigned upload validates MIME type & per-tier sizes and signs R2 PUT URLs.
 	badMimeReq := httptest.NewRequest(http.MethodPost, "/v1/me/avatar/upload-url",
-		bytes.NewBufferString(`{"content_type":"application/pdf","byte_size":1024}`))
+		bytes.NewBufferString(`{"content_type":"application/pdf","thumb_bytes":4000,"medium_bytes":25000,"high_bytes":90000}`))
 	badMimeReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
 	badMimeRec := httptest.NewRecorder()
 	srv.ServeHTTP(badMimeRec, badMimeReq)
@@ -97,8 +97,17 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 		t.Fatalf("expected 400 for invalid avatar mime, got %d", badMimeRec.Code)
 	}
 
+	oversizeThumbReq := httptest.NewRequest(http.MethodPost, "/v1/me/avatar/upload-url",
+		bytes.NewBufferString(`{"content_type":"image/webp","thumb_bytes":200000,"medium_bytes":25000,"high_bytes":90000}`))
+	oversizeThumbReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	oversizeThumbRec := httptest.NewRecorder()
+	srv.ServeHTTP(oversizeThumbRec, oversizeThumbReq)
+	if oversizeThumbRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for oversized thumb variant, got %d", oversizeThumbRec.Code)
+	}
+
 	uploadReq := httptest.NewRequest(http.MethodPost, "/v1/me/avatar/upload-url",
-		bytes.NewBufferString(`{"content_type":"image/jpeg","byte_size":24000}`))
+		bytes.NewBufferString(`{"content_type":"image/webp","thumb_bytes":6000,"medium_bytes":32000,"high_bytes":110000}`))
 	uploadReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
 	uploadRec := httptest.NewRecorder()
 	srv.ServeHTTP(uploadRec, uploadReq)
@@ -106,13 +115,20 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 		t.Fatalf("expected 200 on avatar upload-url, got %d: %s", uploadRec.Code, uploadRec.Body.String())
 	}
 	var uploadResp struct {
-		UploadURL string `json:"upload_url"`
 		AvatarURL string `json:"avatar_url"`
-		ObjectKey string `json:"object_key"`
+		Thumb     struct {
+			UploadURL string `json:"upload_url"`
+		} `json:"thumb"`
+		Medium struct {
+			UploadURL string `json:"upload_url"`
+		} `json:"medium"`
+		High struct {
+			UploadURL string `json:"upload_url"`
+		} `json:"high"`
 	}
 	_ = json.Unmarshal(uploadRec.Body.Bytes(), &uploadResp)
-	if uploadResp.UploadURL == "" || uploadResp.AvatarURL == "" || uploadResp.ObjectKey == "" {
-		t.Fatalf("incomplete upload-url response: %+v", uploadResp)
+	if uploadResp.AvatarURL == "" || uploadResp.Thumb.UploadURL == "" || uploadResp.Medium.UploadURL == "" || uploadResp.High.UploadURL == "" {
+		t.Fatalf("incomplete 3-tier upload-url response: %+v", uploadResp)
 	}
 
 	// Returning Google sign-in must NOT overwrite the user's chosen avatar.

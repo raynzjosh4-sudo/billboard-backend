@@ -1,7 +1,6 @@
 package avatar
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -11,14 +10,6 @@ import (
 	"billboard-backent/api/internal/platform/storage"
 	"github.com/google/uuid"
 )
-
-const MaxAvatarBytes int64 = 5 << 20 // 5 MiB
-
-var allowedAvatarExtensions = map[string]string{
-	"image/jpeg": ".jpg",
-	"image/png":  ".png",
-	"image/webp": ".webp",
-}
 
 type CreateAvatarUploadHandler struct {
 	presigner *storage.R2Presigner
@@ -40,28 +31,48 @@ func (h *CreateAvatarUploadHandler) CreateAvatarUploadURL(w http.ResponseWriter,
 
 	var req struct {
 		ContentType string `json:"content_type"`
-		ByteSize    int64  `json:"byte_size"`
+		ThumbBytes  int64  `json:"thumb_bytes"`
+		MediumBytes int64  `json:"medium_bytes"`
+		HighBytes   int64  `json:"high_bytes"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	contentType := strings.ToLower(strings.TrimSpace(req.ContentType))
-	ext, allowed := allowedAvatarExtensions[contentType]
-	if !allowed {
-		httpkit.WriteError(w, http.StatusBadRequest, "invalid_content_type", "Avatar must be image/jpeg, image/png, or image/webp")
-		return
+	if contentType == "" {
+		contentType = "image/webp"
 	}
-	if req.ByteSize <= 0 || req.ByteSize > MaxAvatarBytes {
-		httpkit.WriteError(w, http.StatusBadRequest, "invalid_file_size", "Avatar file size must be between 1 byte and 5 MB")
+	if err := storage.ValidateImageVariantSizes(storage.ImageVariantSizes{
+		ThumbBytes:  req.ThumbBytes,
+		MediumBytes: req.MediumBytes,
+		HighBytes:   req.HighBytes,
+	}, storage.AvatarImagePolicy); err != nil {
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_file_size", err.Error())
 		return
 	}
 
-	objectKey := fmt.Sprintf("avatars/%s/%s%s", userID, uuid.NewString(), ext)
-	upload, err := h.presigner.PresignPutObject(objectKey, contentType, 5*time.Minute)
+	imageID := uuid.NewString()
+	uploads, err := h.presigner.PresignThreeTierImage(
+		storage.AvatarImagePolicy,
+		userID,
+		imageID,
+		contentType,
+		5*time.Minute,
+	)
 	if err != nil {
-		httpkit.WriteError(w, http.StatusInternalServerError, "storage_error", "Could not prepare avatar upload")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_content_type", "Avatar must be image/webp, image/jpeg, or image/png")
 		return
 	}
-	httpkit.WriteJSON(w, http.StatusOK, upload)
+
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		"image_id":     uploads.ImageID,
+		"base_key":     uploads.BaseKey,
+		"content_type": uploads.ContentType,
+		"avatar_url":   uploads.High.PublicURL,
+		"thumb":        uploads.Thumb,
+		"medium":       uploads.Medium,
+		"high":         uploads.High,
+		"expires_at":   uploads.ExpiresAt,
+	})
 }
