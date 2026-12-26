@@ -33,6 +33,7 @@ func NewRouter(cfg config.Config, s store.AuthStore, tokens *auth.TokenManager, 
 	})
 
 	authHandler := NewAuthHandler(s, google, tokens)
+	profileHandler := NewProfileHandler(s)
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Route("/auth", func(ar chi.Router) {
@@ -44,6 +45,12 @@ func NewRouter(cfg config.Config, s store.AuthStore, tokens *auth.TokenManager, 
 		v1.Group(func(protected chi.Router) {
 			protected.Use(RequireAuth(tokens))
 			protected.Get("/me", authHandler.Me)
+			protected.Patch("/me/country", profileHandler.UpdateCountry)
+			protected.Patch("/me/display-name", profileHandler.UpdateDisplayName)
+			protected.Patch("/me/username", profileHandler.UpdateUsername)
+			protected.Patch("/me/bio", profileHandler.UpdateBio)
+			protected.Patch("/me/location", profileHandler.UpdateLocation)
+			protected.Patch("/me/avatar", profileHandler.UpdateAvatar)
 		})
 	})
 

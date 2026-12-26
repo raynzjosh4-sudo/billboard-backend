@@ -78,6 +78,59 @@ func (s *MemoryStore) GetUserByID(_ context.Context, userID string) (model.User,
 	return u, nil
 }
 
+func (s *MemoryStore) UpdateUserCountry(_ context.Context, userID, countryCode string) (model.User, error) {
+	return s.updateUserField(userID, func(u *model.User) { u.CountryCode = countryCode })
+}
+
+func (s *MemoryStore) UpdateUserDisplayName(_ context.Context, userID, displayName string) (model.User, error) {
+	return s.updateUserField(userID, func(u *model.User) { u.DisplayName = displayName })
+}
+
+func (s *MemoryStore) UpdateUserUsername(_ context.Context, userID, username string) (model.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return model.User{}, ErrNotFound
+	}
+	if u.Username != username {
+		if _, exists := s.usernames[username]; exists {
+			return model.User{}, ErrUsernameTaken
+		}
+		delete(s.usernames, u.Username)
+		s.usernames[username] = struct{}{}
+		u.Username = username
+	}
+	u.UpdatedAt = time.Now().UTC()
+	s.usersByID[userID] = u
+	return u, nil
+}
+
+func (s *MemoryStore) UpdateUserBio(_ context.Context, userID, bio string) (model.User, error) {
+	return s.updateUserField(userID, func(u *model.User) { u.Bio = bio })
+}
+
+func (s *MemoryStore) UpdateUserLocation(_ context.Context, userID, locationLabel string) (model.User, error) {
+	return s.updateUserField(userID, func(u *model.User) { u.LocationLabel = locationLabel })
+}
+
+func (s *MemoryStore) UpdateUserAvatar(_ context.Context, userID, avatarURL string) (model.User, error) {
+	return s.updateUserField(userID, func(u *model.User) { u.AvatarURL = avatarURL })
+}
+
+func (s *MemoryStore) updateUserField(userID string, mutate func(*model.User)) (model.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return model.User{}, ErrNotFound
+	}
+	mutate(&u)
+	u.UpdatedAt = time.Now().UTC()
+	s.usersByID[userID] = u
+	return u, nil
+}
+
 func (s *MemoryStore) CreateSession(_ context.Context, userID, deviceID, refreshHash string, expiresAt time.Time) (model.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
