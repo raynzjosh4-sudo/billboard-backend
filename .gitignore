@@ -1,0 +1,12 @@
+.env
+.env.local
+.env.*
+!.env.example
+.idea/
+*.iml
+*.exe
+*.dump
+bin/
+dist/
+_build/
+.DS_Store

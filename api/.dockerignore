@@ -1,0 +1,6 @@
+.env
+.env.*
+*.exe
+*.dump
+bin/
+dist/
