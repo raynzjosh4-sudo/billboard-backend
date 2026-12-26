@@ -10,6 +10,7 @@ import (
 type User struct {
 	ID            string    `json:"id"`
 	GoogleSub     string    `json:"-"`
+	HasGoogle     bool      `json:"has_google"`
 	Email         string    `json:"email,omitempty"`
 	Phone         string    `json:"phone,omitempty"`
 	Username      string    `json:"username"`
@@ -49,4 +50,7 @@ type UserStore interface {
 	UpdateUserBio(ctx context.Context, userID, bio string) (User, error)
 	UpdateUserLocation(ctx context.Context, userID, locationLabel string) (User, error)
 	UpdateUserAvatar(ctx context.Context, userID, avatarURL string) (User, error)
+	LinkGoogleToUser(ctx context.Context, userID, googleSub, emailAddress string) (User, error)
+	LinkEmailToUser(ctx context.Context, userID, emailAddress string) (User, error)
+	LinkPhoneToUser(ctx context.Context, userID, phoneE164 string) (User, error)
 }

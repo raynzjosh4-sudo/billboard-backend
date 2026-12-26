@@ -50,6 +50,7 @@ func (s *MemoryUserStore) UpsertGoogleUser(_ context.Context, id GoogleIdentity)
 	user := User{
 		ID:          uuid.NewString(),
 		GoogleSub:   id.Sub,
+		HasGoogle:   true,
 		Email:       id.Email,
 		Username:    username,
 		DisplayName: id.DisplayName,
@@ -167,6 +168,71 @@ func (s *MemoryUserStore) UpdateUserLocation(_ context.Context, userID, location
 
 func (s *MemoryUserStore) UpdateUserAvatar(_ context.Context, userID, avatarURL string) (User, error) {
 	return s.updateField(userID, func(u *User) { u.AvatarURL = avatarURL })
+}
+
+func (s *MemoryUserStore) LinkGoogleToUser(_ context.Context, userID, googleSub, emailAddress string) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	if owner, exists := s.usersBySub[googleSub]; exists && owner != userID {
+		return User{}, db.ErrIdentityInUse
+	}
+	if u.Email == "" {
+		if owner, exists := s.usersByEmail[emailAddress]; exists && owner != userID {
+			return User{}, db.ErrIdentityInUse
+		}
+		u.Email = emailAddress
+		s.usersByEmail[emailAddress] = userID
+	}
+	u.GoogleSub = googleSub
+	u.HasGoogle = true
+	u.UpdatedAt = time.Now().UTC()
+	s.usersBySub[googleSub] = userID
+	s.usersByID[userID] = u
+	return u, nil
+}
+
+func (s *MemoryUserStore) LinkEmailToUser(_ context.Context, userID, emailAddress string) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	if owner, exists := s.usersByEmail[emailAddress]; exists && owner != userID {
+		return User{}, db.ErrIdentityInUse
+	}
+	if u.Email != "" && u.Email != emailAddress {
+		delete(s.usersByEmail, u.Email)
+	}
+	u.Email = emailAddress
+	u.UpdatedAt = time.Now().UTC()
+	s.usersByEmail[emailAddress] = userID
+	s.usersByID[userID] = u
+	return u, nil
+}
+
+func (s *MemoryUserStore) LinkPhoneToUser(_ context.Context, userID, phoneE164 string) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	if owner, exists := s.usersByPhone[phoneE164]; exists && owner != userID {
+		return User{}, db.ErrIdentityInUse
+	}
+	if u.Phone != "" && u.Phone != phoneE164 {
+		delete(s.usersByPhone, u.Phone)
+	}
+	u.Phone = phoneE164
+	u.UpdatedAt = time.Now().UTC()
+	s.usersByPhone[phoneE164] = userID
+	s.usersByID[userID] = u
+	return u, nil
 }
 
 func (s *MemoryUserStore) updateField(userID string, mutate func(*User)) (User, error) {

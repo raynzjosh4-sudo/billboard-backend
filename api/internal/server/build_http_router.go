@@ -20,6 +20,7 @@ import (
 	"billboard-backent/api/internal/user/bio"
 	"billboard-backent/api/internal/user/country"
 	"billboard-backent/api/internal/user/displayname"
+	"billboard-backent/api/internal/user/identities"
 	"billboard-backent/api/internal/user/location"
 	"billboard-backent/api/internal/user/profile"
 	"billboard-backent/api/internal/user/username"
@@ -106,6 +107,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	updateLocation := location.NewUpdateLocationHandler(deps.Users)
 	updateAvatar := avatar.NewUpdateAvatarHandler(deps.Users, deps.R2Presigner)
 	createAvatarUpload := avatar.NewCreateAvatarUploadHandler(deps.R2Presigner)
+	linkIdentities := identities.NewLinkIdentitiesHandler(deps.Users, deps.GoogleVerifier, deps.EmailOTPs, deps.PhoneOTPs)
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Use(globalLimiter.LimitRequests)
@@ -132,6 +134,9 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Patch("/me/location", updateLocation.UpdateUserLocation)
 			protected.Patch("/me/avatar", updateAvatar.UpdateUserAvatar)
 			protected.Post("/me/avatar/upload-url", createAvatarUpload.CreateAvatarUploadURL)
+			protected.Post("/me/link/google", linkIdentities.LinkGoogle)
+			protected.Post("/me/link/email/verify", linkIdentities.LinkEmailWithOTP)
+			protected.Post("/me/link/phone/verify", linkIdentities.LinkPhoneWithOTP)
 		})
 	})
 

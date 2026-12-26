@@ -10,6 +10,7 @@ var (
 	ErrNotFound      = errors.New("record not found")
 	ErrInvalidToken  = errors.New("invalid or expired refresh token")
 	ErrUsernameTaken = errors.New("username is already taken")
+	ErrIdentityInUse = errors.New("this sign-in method is already linked to another account")
 
 	nonSlugChars = regexp.MustCompile(`[^a-z0-9.]+`)
 )

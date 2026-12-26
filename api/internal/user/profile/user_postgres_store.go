@@ -39,6 +39,7 @@ func (s *PostgresUserStore) UpsertGoogleUser(ctx context.Context, id GoogleIdent
 			_, _ = s.pool.Exec(ctx, `UPDATE users SET google_sub = $1, updated_at = NOW() WHERE id = $2`, id.Sub, u.ID)
 			u.GoogleSub = id.Sub
 		}
+		u.HasGoogle = u.GoogleSub != ""
 		return u, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -65,6 +66,7 @@ func (s *PostgresUserStore) UpsertGoogleUser(ctx context.Context, id GoogleIdent
 		return User{}, false, err
 	}
 	_, _ = s.pool.Exec(ctx, `INSERT INTO notification_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING`, u.ID)
+	u.HasGoogle = u.GoogleSub != ""
 	return u, true, nil
 }
 
@@ -83,6 +85,7 @@ func (s *PostgresUserStore) UpsertEmailUser(ctx context.Context, emailAddress, d
 		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err == nil {
+		u.HasGoogle = u.GoogleSub != ""
 		return u, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -173,6 +176,7 @@ func (s *PostgresUserStore) GetUserByID(ctx context.Context, userID string) (Use
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, db.ErrNotFound
 	}
+	u.HasGoogle = u.GoogleSub != ""
 	return u, err
 }
 
@@ -198,6 +202,58 @@ func (s *PostgresUserStore) UpdateUserLocation(ctx context.Context, userID, loca
 
 func (s *PostgresUserStore) UpdateUserAvatar(ctx context.Context, userID, avatarURL string) (User, error) {
 	return s.updateSingleColumn(ctx, "avatar_url", userID, avatarURL)
+}
+
+func (s *PostgresUserStore) LinkGoogleToUser(ctx context.Context, userID, googleSub, emailAddress string) (User, error) {
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		UPDATE users
+		SET google_sub = $2,
+		    email = CASE WHEN COALESCE(email, '') = '' THEN $3 ELSE email END,
+		    updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
+		          username, display_name, bio, country_code, location_label, avatar_url,
+		          is_public, created_at, updated_at
+	`, userID, googleSub, emailAddress).Scan(
+		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
+		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
+		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		return User{}, mapLinkError(err)
+	}
+	u.HasGoogle = u.GoogleSub != ""
+	return u, nil
+}
+
+func (s *PostgresUserStore) LinkEmailToUser(ctx context.Context, userID, emailAddress string) (User, error) {
+	u, err := s.updateSingleColumn(ctx, "email", userID, emailAddress)
+	if errors.Is(err, db.ErrUsernameTaken) {
+		return User{}, db.ErrIdentityInUse
+	}
+	u.HasGoogle = u.GoogleSub != ""
+	return u, err
+}
+
+func (s *PostgresUserStore) LinkPhoneToUser(ctx context.Context, userID, phoneE164 string) (User, error) {
+	u, err := s.updateSingleColumn(ctx, "phone", userID, phoneE164)
+	if errors.Is(err, db.ErrUsernameTaken) {
+		return User{}, db.ErrIdentityInUse
+	}
+	u.HasGoogle = u.GoogleSub != ""
+	return u, err
+}
+
+func mapLinkError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return db.ErrIdentityInUse
+	}
+	return err
 }
 
 func (s *PostgresUserStore) updateSingleColumn(ctx context.Context, column, userID, value string) (User, error) {
