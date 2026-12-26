@@ -30,6 +30,11 @@ type Config struct {
 	ResendAPIKey         string
 	ResendFromEmail      string
 	DevAllowMockEmail    bool
+	ATAPIKey             string
+	ATUsername           string
+	ATSenderID           string
+	ATEnv                string
+	DevAllowMockSMS      bool
 	AllowedOrigins       []string
 	RequestTimeout       time.Duration
 	GlobalRatePerMinute  int
@@ -65,6 +70,11 @@ func LoadEnvConfig() (Config, error) {
 		ResendAPIKey:        readEnvString("RESEND_API_KEY", ""),
 		ResendFromEmail:     readEnvString("RESEND_FROM_EMAIL", ""),
 		DevAllowMockEmail:   readEnvBool("DEV_ALLOW_MOCK_EMAIL", env != "production" && os.Getenv("RESEND_API_KEY") == ""),
+		ATAPIKey:            readEnvString("AFRICASTALKING_API_KEY", ""),
+		ATUsername:          readEnvString("AFRICASTALKING_USERNAME", ""),
+		ATSenderID:          readEnvString("AFRICASTALKING_SENDER_ID", ""),
+		ATEnv:               readEnvString("AFRICASTALKING_ENV", "sandbox"),
+		DevAllowMockSMS:     readEnvBool("DEV_ALLOW_MOCK_SMS", env != "production" && os.Getenv("AFRICASTALKING_API_KEY") == ""),
 		AllowedOrigins:      readEnvCSV("ALLOWED_ORIGINS"),
 		RequestTimeout:      time.Duration(readEnvInt("REQUEST_TIMEOUT_SECONDS", 20)) * time.Second,
 		GlobalRatePerMinute: readEnvInt("RATE_LIMIT_GLOBAL_PER_MIN", 180),
@@ -93,6 +103,10 @@ func (c Config) HasResendEmail() bool {
 	return c.ResendAPIKey != "" && c.ResendFromEmail != ""
 }
 
+func (c Config) HasAfricasTalkingSMS() bool {
+	return c.ATAPIKey != "" && c.ATUsername != ""
+}
+
 func validateConfig(cfg Config) error {
 	if cfg.DatabaseURL == "" && !cfg.DevMemoryDB {
 		return fmt.Errorf("DATABASE_URL is required when DEV_MEMORY_DB=false")
@@ -103,6 +117,9 @@ func validateConfig(cfg Config) error {
 		}
 		if cfg.DevAllowMockEmail {
 			return fmt.Errorf("DEV_ALLOW_MOCK_EMAIL must be false in production")
+		}
+		if cfg.DevAllowMockSMS {
+			return fmt.Errorf("DEV_ALLOW_MOCK_SMS must be false in production")
 		}
 		if len(cfg.JWTSecret) < 32 || strings.HasPrefix(cfg.JWTSecret, "dev-only-") {
 			return fmt.Errorf("JWT_SECRET must be a strong random string of at least 32 characters in production")

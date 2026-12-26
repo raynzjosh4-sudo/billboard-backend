@@ -111,6 +111,53 @@ func (s *PostgresUserStore) UpsertEmailUser(ctx context.Context, emailAddress, d
 	return u, true, nil
 }
 
+func (s *PostgresUserStore) UpsertPhoneUser(ctx context.Context, phoneE164, countryCode, displayName string) (User, bool, error) {
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
+		       username, display_name, bio, country_code, location_label, avatar_url,
+		       is_public, created_at, updated_at
+		FROM users
+		WHERE phone = $1
+		LIMIT 1
+	`, phoneE164).Scan(
+		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
+		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
+		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err == nil {
+		return u, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return User{}, false, err
+	}
+
+	baseHandle := "user"
+	if len(phoneE164) >= 4 {
+		baseHandle = "u" + phoneE164[len(phoneE164)-4:]
+	}
+	username, err := s.findUniqueUsername(ctx, baseHandle)
+	if err != nil {
+		return User{}, false, err
+	}
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO users (phone, username, display_name, country_code)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
+		          username, display_name, bio, country_code, location_label, avatar_url,
+		          is_public, created_at, updated_at
+	`, phoneE164, username, displayName, countryCode).Scan(
+		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
+		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
+		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		return User{}, false, err
+	}
+	_, _ = s.pool.Exec(ctx, `INSERT INTO notification_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING`, u.ID)
+	return u, true, nil
+}
+
 func (s *PostgresUserStore) GetUserByID(ctx context.Context, userID string) (User, error) {
 	var u User
 	err := s.pool.QueryRow(ctx, `

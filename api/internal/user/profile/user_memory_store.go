@@ -15,6 +15,7 @@ type MemoryUserStore struct {
 	usersByID    map[string]User
 	usersBySub   map[string]string
 	usersByEmail map[string]string
+	usersByPhone map[string]string
 	usernames    map[string]struct{}
 }
 
@@ -23,6 +24,7 @@ func NewMemoryUserStore() *MemoryUserStore {
 		usersByID:    make(map[string]User),
 		usersBySub:   make(map[string]string),
 		usersByEmail: make(map[string]string),
+		usersByPhone: make(map[string]string),
 		usernames:    make(map[string]struct{}),
 	}
 }
@@ -84,6 +86,35 @@ func (s *MemoryUserStore) UpsertEmailUser(_ context.Context, emailAddress, displ
 	}
 	s.usersByID[user.ID] = user
 	s.usersByEmail[emailAddress] = user.ID
+	s.usernames[username] = struct{}{}
+	return user, true, nil
+}
+
+func (s *MemoryUserStore) UpsertPhoneUser(_ context.Context, phoneE164, countryCode, displayName string) (User, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if existingID, ok := s.usersByPhone[phoneE164]; ok {
+		return s.usersByID[existingID], false, nil
+	}
+	baseHandle := "user"
+	if len(phoneE164) >= 4 {
+		baseHandle = "u" + phoneE164[len(phoneE164)-4:]
+	}
+	now := time.Now().UTC()
+	username := s.uniqueUsernameLocked(baseHandle)
+	user := User{
+		ID:          uuid.NewString(),
+		Phone:       phoneE164,
+		Username:    username,
+		DisplayName: displayName,
+		CountryCode: countryCode,
+		IsPublic:    true,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	s.usersByID[user.ID] = user
+	s.usersByPhone[phoneE164] = user.ID
 	s.usernames[username] = struct{}{}
 	return user, true, nil
 }

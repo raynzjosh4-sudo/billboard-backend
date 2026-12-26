@@ -8,11 +8,13 @@ import (
 
 	emailauth "billboard-backent/api/internal/auth/email"
 	"billboard-backent/api/internal/auth/google"
+	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
 	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/platform/middleware"
+	"billboard-backent/api/internal/platform/sms"
 	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/user/avatar"
 	"billboard-backent/api/internal/user/bio"
@@ -31,9 +33,11 @@ type RouterDependencies struct {
 	Users          profile.UserStore
 	Sessions       session.SessionStore
 	EmailOTPs      emailauth.EmailOTPStore
+	PhoneOTPs      phoneauth.PhoneOTPStore
 	Tokens         *session.JWTTokenManager
 	GoogleVerifier *google.GoogleTokenVerifier
 	EmailSender    platformemail.EmailSender
+	SMSSender      sms.SMSSender
 	R2Presigner    *storage.R2Presigner
 	PingDatabase   func(ctx context.Context) error
 }
@@ -89,6 +93,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	googleSignIn := google.NewGoogleSignInHandler(deps.Users, deps.Sessions, deps.GoogleVerifier, deps.Tokens)
 	sendEmailCode := emailauth.NewSendEmailCodeHandler(deps.EmailOTPs, deps.EmailSender, deps.Config.DevAllowMockEmail)
 	verifyEmailCode := emailauth.NewVerifyEmailCodeHandler(deps.EmailOTPs, deps.Users, deps.Sessions, deps.Tokens, deps.EmailSender)
+	sendPhoneCode := phoneauth.NewSendPhoneCodeHandler(deps.PhoneOTPs, deps.SMSSender, deps.Config.DevAllowMockSMS)
+	verifyPhoneCode := phoneauth.NewVerifyPhoneCodeHandler(deps.PhoneOTPs, deps.Users, deps.Sessions, deps.Tokens)
 	refreshSession := session.NewRefreshSessionHandler(deps.Sessions, deps.Users, deps.Tokens)
 	logoutSession := session.NewLogoutSessionHandler(deps.Sessions)
 
@@ -110,6 +116,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			ar.Post("/email/send-code", sendEmailCode.SendLoginCode)
 			ar.Post("/email/recover", sendEmailCode.SendRecoveryCode)
 			ar.Post("/email/verify-code", verifyEmailCode.VerifyEmailCode)
+			ar.Post("/phone/send-code", sendPhoneCode.SendPhoneCode)
+			ar.Post("/phone/verify-code", verifyPhoneCode.VerifyPhoneCode)
 			ar.Post("/refresh", refreshSession.RotateSession)
 			ar.Post("/logout", logoutSession.RevokeSession)
 		})

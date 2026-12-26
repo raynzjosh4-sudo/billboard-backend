@@ -41,6 +41,7 @@ type GoogleIdentity struct {
 type UserStore interface {
 	UpsertGoogleUser(ctx context.Context, identity GoogleIdentity) (user User, isNew bool, err error)
 	UpsertEmailUser(ctx context.Context, emailAddress, displayName string) (user User, isNew bool, err error)
+	UpsertPhoneUser(ctx context.Context, phoneE164, countryCode, displayName string) (user User, isNew bool, err error)
 	GetUserByID(ctx context.Context, userID string) (User, error)
 	UpdateUserCountry(ctx context.Context, userID, countryCode string) (User, error)
 	UpdateUserDisplayName(ctx context.Context, userID, displayName string) (User, error)
