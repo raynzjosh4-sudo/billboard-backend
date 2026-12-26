@@ -63,6 +63,31 @@ func (s *MemoryUserStore) UpsertGoogleUser(_ context.Context, id GoogleIdentity)
 	return user, true, nil
 }
 
+func (s *MemoryUserStore) UpsertEmailUser(_ context.Context, emailAddress, displayName string) (User, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if existingID, ok := s.usersByEmail[emailAddress]; ok {
+		return s.usersByID[existingID], false, nil
+	}
+
+	now := time.Now().UTC()
+	username := s.uniqueUsernameLocked(db.DeriveUsernameFromEmail(emailAddress))
+	user := User{
+		ID:          uuid.NewString(),
+		Email:       emailAddress,
+		Username:    username,
+		DisplayName: displayName,
+		IsPublic:    true,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	s.usersByID[user.ID] = user
+	s.usersByEmail[emailAddress] = user.ID
+	s.usernames[username] = struct{}{}
+	return user, true, nil
+}
+
 func (s *MemoryUserStore) GetUserByID(_ context.Context, userID string) (User, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

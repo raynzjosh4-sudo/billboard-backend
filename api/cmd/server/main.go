@@ -4,10 +4,12 @@ import (
 	"context"
 	"os"
 
+	emailauth "billboard-backent/api/internal/auth/email"
 	"billboard-backent/api/internal/auth/google"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/db"
+	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/logger"
 	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/server"
@@ -26,6 +28,7 @@ func main() {
 	var (
 		userStore    profile.UserStore
 		sessionStore session.SessionStore
+		otpStore     emailauth.EmailOTPStore
 		pingDB       func(ctx context.Context) error
 		closeDB      func()
 	)
@@ -38,12 +41,14 @@ func main() {
 		}
 		userStore = profile.NewPostgresUserStore(pool)
 		sessionStore = session.NewPostgresSessionStore(pool)
+		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		pingDB = pool.Ping
 		closeDB = pool.Close
 		log.Info("database_connected", "mode", "postgres")
 	} else {
 		userStore = profile.NewMemoryUserStore()
 		sessionStore = session.NewMemorySessionStore()
+		otpStore = emailauth.NewMemoryEmailOTPStore()
 		closeDB = func() {}
 		log.Warn("database_memory_mode", "note", "set DATABASE_URL for Supabase Postgres")
 	}
@@ -66,13 +71,23 @@ func main() {
 		log.Warn("storage_not_configured", "note", "set R2_* env vars to enable avatar uploads")
 	}
 
+	var emailSender platformemail.EmailSender
+	if cfg.HasResendEmail() {
+		emailSender = platformemail.NewResendEmailClient(cfg.ResendAPIKey, cfg.ResendFromEmail)
+		log.Info("email_configured", "provider", "resend")
+	} else {
+		log.Warn("email_not_configured", "note", "set RESEND_API_KEY and RESEND_FROM_EMAIL to send emails")
+	}
+
 	router := server.BuildHTTPRouter(server.RouterDependencies{
 		Config:         cfg,
 		Logger:         log,
 		Users:          userStore,
 		Sessions:       sessionStore,
+		EmailOTPs:      otpStore,
 		Tokens:         tokens,
 		GoogleVerifier: googleVerifier,
+		EmailSender:    emailSender,
 		R2Presigner:    r2Presigner,
 		PingDatabase:   pingDB,
 	})

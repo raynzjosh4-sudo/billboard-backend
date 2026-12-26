@@ -27,6 +27,9 @@ type Config struct {
 	R2SecretAccessKey    string
 	R2Bucket             string
 	R2PublicBaseURL      string
+	ResendAPIKey         string
+	ResendFromEmail      string
+	DevAllowMockEmail    bool
 	AllowedOrigins       []string
 	RequestTimeout       time.Duration
 	GlobalRatePerMinute  int
@@ -59,6 +62,9 @@ func LoadEnvConfig() (Config, error) {
 		R2SecretAccessKey:   readEnvString("R2_SECRET_ACCESS_KEY", ""),
 		R2Bucket:            readEnvString("R2_BUCKET", ""),
 		R2PublicBaseURL:     strings.TrimRight(readEnvString("R2_PUBLIC_BASE_URL", ""), "/"),
+		ResendAPIKey:        readEnvString("RESEND_API_KEY", ""),
+		ResendFromEmail:     readEnvString("RESEND_FROM_EMAIL", ""),
+		DevAllowMockEmail:   readEnvBool("DEV_ALLOW_MOCK_EMAIL", env != "production" && os.Getenv("RESEND_API_KEY") == ""),
 		AllowedOrigins:      readEnvCSV("ALLOWED_ORIGINS"),
 		RequestTimeout:      time.Duration(readEnvInt("REQUEST_TIMEOUT_SECONDS", 20)) * time.Second,
 		GlobalRatePerMinute: readEnvInt("RATE_LIMIT_GLOBAL_PER_MIN", 180),
@@ -83,6 +89,10 @@ func (c Config) HasR2Storage() bool {
 		c.R2PublicBaseURL != ""
 }
 
+func (c Config) HasResendEmail() bool {
+	return c.ResendAPIKey != "" && c.ResendFromEmail != ""
+}
+
 func validateConfig(cfg Config) error {
 	if cfg.DatabaseURL == "" && !cfg.DevMemoryDB {
 		return fmt.Errorf("DATABASE_URL is required when DEV_MEMORY_DB=false")
@@ -90,6 +100,9 @@ func validateConfig(cfg Config) error {
 	if cfg.IsProduction() {
 		if cfg.DevAllowMockGoogle {
 			return fmt.Errorf("DEV_ALLOW_MOCK_GOOGLE must be false in production")
+		}
+		if cfg.DevAllowMockEmail {
+			return fmt.Errorf("DEV_ALLOW_MOCK_EMAIL must be false in production")
 		}
 		if len(cfg.JWTSecret) < 32 || strings.HasPrefix(cfg.JWTSecret, "dev-only-") {
 			return fmt.Errorf("JWT_SECRET must be a strong random string of at least 32 characters in production")

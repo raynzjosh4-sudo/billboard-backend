@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	emailauth "billboard-backent/api/internal/auth/email"
 	"billboard-backent/api/internal/auth/google"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
@@ -34,6 +35,7 @@ func buildTestRouter(ping func(context.Context) error) http.Handler {
 		Config:         cfg,
 		Users:          profile.NewMemoryUserStore(),
 		Sessions:       session.NewMemorySessionStore(),
+		EmailOTPs:      emailauth.NewMemoryEmailOTPStore(),
 		Tokens:         session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL),
 		GoogleVerifier: google.NewGoogleTokenVerifier("", true),
 		R2Presigner:    storage.NewR2Presigner("acct123", "key123", "secret123", "billboard-media", "https://media.billboard.app"),

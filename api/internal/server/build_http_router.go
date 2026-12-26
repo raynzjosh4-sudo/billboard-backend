@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"time"
 
+	emailauth "billboard-backent/api/internal/auth/email"
 	"billboard-backent/api/internal/auth/google"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
+	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/platform/middleware"
 	"billboard-backent/api/internal/platform/storage"
@@ -28,8 +30,10 @@ type RouterDependencies struct {
 	Logger         *slog.Logger
 	Users          profile.UserStore
 	Sessions       session.SessionStore
+	EmailOTPs      emailauth.EmailOTPStore
 	Tokens         *session.JWTTokenManager
 	GoogleVerifier *google.GoogleTokenVerifier
+	EmailSender    platformemail.EmailSender
 	R2Presigner    *storage.R2Presigner
 	PingDatabase   func(ctx context.Context) error
 }
@@ -83,6 +87,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 
 	// Handlers organized cleanly by domain
 	googleSignIn := google.NewGoogleSignInHandler(deps.Users, deps.Sessions, deps.GoogleVerifier, deps.Tokens)
+	sendEmailCode := emailauth.NewSendEmailCodeHandler(deps.EmailOTPs, deps.EmailSender, deps.Config.DevAllowMockEmail)
+	verifyEmailCode := emailauth.NewVerifyEmailCodeHandler(deps.EmailOTPs, deps.Users, deps.Sessions, deps.Tokens, deps.EmailSender)
 	refreshSession := session.NewRefreshSessionHandler(deps.Sessions, deps.Users, deps.Tokens)
 	logoutSession := session.NewLogoutSessionHandler(deps.Sessions)
 
@@ -101,6 +107,9 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 		v1.Route("/auth", func(ar chi.Router) {
 			ar.Use(authLimiter.LimitRequests)
 			ar.Post("/google", googleSignIn.SignInWithGoogle)
+			ar.Post("/email/send-code", sendEmailCode.SendLoginCode)
+			ar.Post("/email/recover", sendEmailCode.SendRecoveryCode)
+			ar.Post("/email/verify-code", verifyEmailCode.VerifyEmailCode)
 			ar.Post("/refresh", refreshSession.RotateSession)
 			ar.Post("/logout", logoutSession.RevokeSession)
 		})
