@@ -2,64 +2,67 @@ package main
 
 import (
 	"context"
-	"errors"
-	"log"
-	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
-	"time"
 
-	"billboard-backent/api/internal/auth"
-	"billboard-backent/api/internal/config"
-	"billboard-backent/api/internal/httpapi"
-	"billboard-backent/api/internal/store"
+	"billboard-backent/api/internal/auth/google"
+	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/db"
+	"billboard-backent/api/internal/platform/logger"
+	"billboard-backent/api/internal/server"
+	"billboard-backent/api/internal/user/profile"
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.LoadEnvConfig()
+	if err != nil {
+		log := logger.NewStructuredLogger(false)
+		log.Error("config_invalid", "error", err.Error())
+		os.Exit(1)
+	}
+	log := logger.NewStructuredLogger(cfg.IsProduction())
 
-	var authStore store.AuthStore
+	var (
+		userStore    profile.UserStore
+		sessionStore session.SessionStore
+		pingDB       func(ctx context.Context) error
+		closeDB      func()
+	)
+
 	if cfg.DatabaseURL != "" {
-		pg, err := store.NewPostgresStore(context.Background(), cfg.DatabaseURL)
+		pool, err := db.OpenPostgresPool(context.Background(), cfg.DatabaseURL)
 		if err != nil {
-			log.Fatalf("connect database: %v", err)
+			log.Error("database_connect_failed", "error", err.Error())
+			os.Exit(1)
 		}
-		authStore = pg
-		log.Println("connected to PostgreSQL (Supabase / standalone)")
-	} else if cfg.DevMemoryDB {
-		authStore = store.NewMemoryStore()
-		log.Println("running with in-memory DEV store (set DATABASE_URL for Supabase Postgres)")
+		userStore = profile.NewPostgresUserStore(pool)
+		sessionStore = session.NewPostgresSessionStore(pool)
+		pingDB = pool.Ping
+		closeDB = pool.Close
+		log.Info("database_connected", "mode", "postgres")
 	} else {
-		log.Fatal("DATABASE_URL is required when DEV_MEMORY_DB=false")
+		userStore = profile.NewMemoryUserStore()
+		sessionStore = session.NewMemorySessionStore()
+		closeDB = func() {}
+		log.Warn("database_memory_mode", "note", "set DATABASE_URL for Supabase Postgres")
 	}
-	defer authStore.Close()
+	defer closeDB()
 
-	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
-	google := auth.NewGoogleVerifier(cfg.GoogleClientID, cfg.DevAllowMockGoogle)
-	router := httpapi.NewRouter(cfg, authStore, tokens, google)
+	tokens := session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
+	googleVerifier := google.NewGoogleTokenVerifier(cfg.GoogleClientID, cfg.DevAllowMockGoogle)
 
-	srv := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	router := server.BuildHTTPRouter(server.RouterDependencies{
+		Config:         cfg,
+		Logger:         log,
+		Users:          userStore,
+		Sessions:       sessionStore,
+		Tokens:         tokens,
+		GoogleVerifier: googleVerifier,
+		PingDatabase:   pingDB,
+	})
+
+	if err := server.RunWithGracefulShutdown(":"+cfg.Port, router, log); err != nil {
+		log.Error("server_failed", "error", err.Error())
+		os.Exit(1)
 	}
-
-	go func() {
-		log.Printf("billboard-api listening on :%s (mock_google=%v)", cfg.Port, cfg.DevAllowMockGoogle)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server error: %v", err)
-		}
-	}()
-
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(ctx)
-	log.Println("billboard-api stopped cleanly")
 }

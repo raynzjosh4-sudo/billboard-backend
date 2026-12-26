@@ -1,0 +1,140 @@
+package profile
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"billboard-backent/api/internal/platform/db"
+	"github.com/google/uuid"
+)
+
+type MemoryUserStore struct {
+	mu           sync.RWMutex
+	usersByID    map[string]User
+	usersBySub   map[string]string
+	usersByEmail map[string]string
+	usernames    map[string]struct{}
+}
+
+func NewMemoryUserStore() *MemoryUserStore {
+	return &MemoryUserStore{
+		usersByID:    make(map[string]User),
+		usersBySub:   make(map[string]string),
+		usersByEmail: make(map[string]string),
+		usernames:    make(map[string]struct{}),
+	}
+}
+
+func (s *MemoryUserStore) UpsertGoogleUser(_ context.Context, id GoogleIdentity) (User, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if existingID, ok := s.usersBySub[id.Sub]; ok {
+		return s.usersByID[existingID], false, nil
+	}
+	if existingID, ok := s.usersByEmail[id.Email]; ok {
+		u := s.usersByID[existingID]
+		u.GoogleSub = id.Sub
+		u.UpdatedAt = time.Now().UTC()
+		s.usersByID[u.ID] = u
+		s.usersBySub[id.Sub] = u.ID
+		return u, false, nil
+	}
+
+	now := time.Now().UTC()
+	username := s.uniqueUsernameLocked(db.DeriveUsernameFromEmail(id.Email))
+	user := User{
+		ID:          uuid.NewString(),
+		GoogleSub:   id.Sub,
+		Email:       id.Email,
+		Username:    username,
+		DisplayName: id.DisplayName,
+		AvatarURL:   id.AvatarURL,
+		IsPublic:    true,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	s.usersByID[user.ID] = user
+	s.usersBySub[id.Sub] = user.ID
+	s.usersByEmail[id.Email] = user.ID
+	s.usernames[username] = struct{}{}
+	return user, true, nil
+}
+
+func (s *MemoryUserStore) GetUserByID(_ context.Context, userID string) (User, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	return u, nil
+}
+
+func (s *MemoryUserStore) UpdateUserCountry(_ context.Context, userID, countryCode string) (User, error) {
+	return s.updateField(userID, func(u *User) { u.CountryCode = countryCode })
+}
+
+func (s *MemoryUserStore) UpdateUserDisplayName(_ context.Context, userID, displayName string) (User, error) {
+	return s.updateField(userID, func(u *User) { u.DisplayName = displayName })
+}
+
+func (s *MemoryUserStore) UpdateUserUsername(_ context.Context, userID, username string) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	if u.Username != username {
+		if _, exists := s.usernames[username]; exists {
+			return User{}, db.ErrUsernameTaken
+		}
+		delete(s.usernames, u.Username)
+		s.usernames[username] = struct{}{}
+		u.Username = username
+	}
+	u.UpdatedAt = time.Now().UTC()
+	s.usersByID[userID] = u
+	return u, nil
+}
+
+func (s *MemoryUserStore) UpdateUserBio(_ context.Context, userID, bio string) (User, error) {
+	return s.updateField(userID, func(u *User) { u.Bio = bio })
+}
+
+func (s *MemoryUserStore) UpdateUserLocation(_ context.Context, userID, locationLabel string) (User, error) {
+	return s.updateField(userID, func(u *User) { u.LocationLabel = locationLabel })
+}
+
+func (s *MemoryUserStore) UpdateUserAvatar(_ context.Context, userID, avatarURL string) (User, error) {
+	return s.updateField(userID, func(u *User) { u.AvatarURL = avatarURL })
+}
+
+func (s *MemoryUserStore) updateField(userID string, mutate func(*User)) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	mutate(&u)
+	u.UpdatedAt = time.Now().UTC()
+	s.usersByID[userID] = u
+	return u, nil
+}
+
+func (s *MemoryUserStore) uniqueUsernameLocked(base string) string {
+	if _, exists := s.usernames[base]; !exists {
+		return base
+	}
+	for i := 1; i < 10000; i++ {
+		candidate := fmt.Sprintf("%s%d", base, i)
+		if _, exists := s.usernames[candidate]; !exists {
+			return candidate
+		}
+	}
+	return base + "." + uuid.NewString()[:6]
+}

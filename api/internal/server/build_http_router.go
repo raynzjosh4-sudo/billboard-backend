@@ -1,0 +1,118 @@
+package server
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"billboard-backent/api/internal/auth/google"
+	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/httpkit"
+	"billboard-backent/api/internal/platform/middleware"
+	"billboard-backent/api/internal/user/avatar"
+	"billboard-backent/api/internal/user/bio"
+	"billboard-backent/api/internal/user/country"
+	"billboard-backent/api/internal/user/displayname"
+	"billboard-backent/api/internal/user/location"
+	"billboard-backent/api/internal/user/profile"
+	"billboard-backent/api/internal/user/username"
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+)
+
+type RouterDependencies struct {
+	Config         config.Config
+	Logger         *slog.Logger
+	Users          profile.UserStore
+	Sessions       session.SessionStore
+	Tokens         *session.JWTTokenManager
+	GoogleVerifier *google.GoogleTokenVerifier
+	PingDatabase   func(ctx context.Context) error
+}
+
+func BuildHTTPRouter(deps RouterDependencies) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.AttachRequestID)
+	r.Use(chimw.Recoverer)
+	r.Use(middleware.ApplySecurityHeaders(deps.Config.IsProduction()))
+	r.Use(middleware.ApplyCORSPolicy(deps.Config.AllowedOrigins))
+	r.Use(middleware.ApplyRequestTimeout(deps.Config.RequestTimeout))
+	if deps.Logger != nil {
+		r.Use(middleware.LogHTTPRequests(deps.Logger))
+	}
+
+	dbMode := "postgres"
+	if deps.Config.DevMemoryDB && deps.Config.DatabaseURL == "" {
+		dbMode = "memory"
+	}
+
+	// Liveness probe (fast, no DB dependency)
+	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+		httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+			"status":             "ok",
+			"service":            "billboard-api",
+			"db_mode":            dbMode,
+			"google_configured":  deps.Config.GoogleClientID != "",
+			"mock_google_active": deps.Config.DevAllowMockGoogle,
+		})
+	})
+
+	// Readiness probe (verifies database connectivity)
+	r.Get("/ready", func(w http.ResponseWriter, req *http.Request) {
+		if deps.PingDatabase != nil {
+			pingCtx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
+			defer cancel()
+			if err := deps.PingDatabase(pingCtx); err != nil {
+				httpkit.WriteError(w, http.StatusServiceUnavailable, "db_unavailable", "Database is not reachable")
+				return
+			}
+		}
+		httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+			"status":  "ready",
+			"db_mode": dbMode,
+		})
+	})
+
+	// Rate limiters
+	globalLimiter := middleware.NewPerIPRateLimiter(deps.Config.GlobalRatePerMinute)
+	authLimiter := middleware.NewPerIPRateLimiter(deps.Config.AuthRatePerMinute)
+
+	// Handlers organized cleanly by domain
+	googleSignIn := google.NewGoogleSignInHandler(deps.Users, deps.Sessions, deps.GoogleVerifier, deps.Tokens)
+	refreshSession := session.NewRefreshSessionHandler(deps.Sessions, deps.Users, deps.Tokens)
+	logoutSession := session.NewLogoutSessionHandler(deps.Sessions)
+
+	getMyProfile := profile.NewGetMyProfileHandler(deps.Users, session.RequireAuthenticatedUserID)
+	updateCountry := country.NewUpdateCountryHandler(deps.Users)
+	updateDisplayName := displayname.NewUpdateDisplayNameHandler(deps.Users)
+	updateUsername := username.NewUpdateUsernameHandler(deps.Users)
+	updateBio := bio.NewUpdateBioHandler(deps.Users)
+	updateLocation := location.NewUpdateLocationHandler(deps.Users)
+	updateAvatar := avatar.NewUpdateAvatarHandler(deps.Users)
+
+	r.Route("/v1", func(v1 chi.Router) {
+		v1.Use(globalLimiter.LimitRequests)
+
+		v1.Route("/auth", func(ar chi.Router) {
+			ar.Use(authLimiter.LimitRequests)
+			ar.Post("/google", googleSignIn.SignInWithGoogle)
+			ar.Post("/refresh", refreshSession.RotateSession)
+			ar.Post("/logout", logoutSession.RevokeSession)
+		})
+
+		v1.Group(func(protected chi.Router) {
+			protected.Use(session.RequireAccessToken(deps.Tokens))
+			protected.Get("/me", getMyProfile.GetMyProfile)
+			protected.Patch("/me/country", updateCountry.UpdateUserCountry)
+			protected.Patch("/me/display-name", updateDisplayName.UpdateUserDisplayName)
+			protected.Patch("/me/username", updateUsername.UpdateUserUsername)
+			protected.Patch("/me/bio", updateBio.UpdateUserBio)
+			protected.Patch("/me/location", updateLocation.UpdateUserLocation)
+			protected.Patch("/me/avatar", updateAvatar.UpdateUserAvatar)
+		})
+	})
+
+	return r
+}
