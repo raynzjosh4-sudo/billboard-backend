@@ -2,6 +2,7 @@ package emailauth
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -89,6 +90,7 @@ func (h *SendEmailCodeHandler) sendCodeForPurpose(w http.ResponseWriter, r *http
 
 	if h.sender != nil {
 		if err := h.sender.SendEmail(r.Context(), msg); err != nil {
+			slog.Error("email_delivery_failed", "error", err.Error())
 			httpkit.WriteError(w, http.StatusBadGateway, "email_delivery_failed", "Could not send verification email right now. Please try again.")
 			return
 		}

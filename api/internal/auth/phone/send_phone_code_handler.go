@@ -2,6 +2,7 @@ package phoneauth
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -69,6 +70,7 @@ func (h *SendPhoneCodeHandler) SendPhoneCode(w http.ResponseWriter, r *http.Requ
 	message := fmt.Sprintf("Your Billboard code is %s. Expires in %d min. Never share this code with anyone.", code, OTPExpiresMin)
 	if h.sender != nil {
 		if err := h.sender.SendSMS(r.Context(), phoneE164, message); err != nil {
+			slog.Error("sms_delivery_failed", "error", err.Error())
 			httpkit.WriteError(w, http.StatusBadGateway, "sms_delivery_failed", "Could not send SMS code right now. Please try again.")
 			return
 		}
