@@ -14,6 +14,7 @@ import (
 	"billboard-backent/api/internal/auth/google"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/user/profile"
 )
 
@@ -35,6 +36,7 @@ func buildTestRouter(ping func(context.Context) error) http.Handler {
 		Sessions:       session.NewMemorySessionStore(),
 		Tokens:         session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL),
 		GoogleVerifier: google.NewGoogleTokenVerifier("", true),
+		R2Presigner:    storage.NewR2Presigner("acct123", "key123", "secret123", "billboard-media", "https://media.billboard.app"),
 		PingDatabase:   ping,
 	})
 }

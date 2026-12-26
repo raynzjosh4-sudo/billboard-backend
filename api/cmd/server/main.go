@@ -9,6 +9,7 @@ import (
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/db"
 	"billboard-backent/api/internal/platform/logger"
+	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/server"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -51,6 +52,20 @@ func main() {
 	tokens := session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
 	googleVerifier := google.NewGoogleTokenVerifier(cfg.GoogleClientID, cfg.DevAllowMockGoogle)
 
+	var r2Presigner *storage.R2Presigner
+	if cfg.HasR2Storage() {
+		r2Presigner = storage.NewR2Presigner(
+			cfg.R2AccountID,
+			cfg.R2AccessKeyID,
+			cfg.R2SecretAccessKey,
+			cfg.R2Bucket,
+			cfg.R2PublicBaseURL,
+		)
+		log.Info("storage_configured", "provider", "cloudflare_r2", "bucket", cfg.R2Bucket)
+	} else {
+		log.Warn("storage_not_configured", "note", "set R2_* env vars to enable avatar uploads")
+	}
+
 	router := server.BuildHTTPRouter(server.RouterDependencies{
 		Config:         cfg,
 		Logger:         log,
@@ -58,6 +73,7 @@ func main() {
 		Sessions:       sessionStore,
 		Tokens:         tokens,
 		GoogleVerifier: googleVerifier,
+		R2Presigner:    r2Presigner,
 		PingDatabase:   pingDB,
 	})
 

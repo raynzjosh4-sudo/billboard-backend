@@ -86,4 +86,38 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 	if r := patch(bob.Tokens.AccessToken, "/v1/me/username", `{"username":"alice.k"}`); r.Code != http.StatusConflict {
 		t.Fatalf("expected 409 on taken username, got %d: %s", r.Code, r.Body.String())
 	}
+
+	// Avatar presigned upload endpoint validates MIME type & size and signs R2 PUT URL.
+	badMimeReq := httptest.NewRequest(http.MethodPost, "/v1/me/avatar/upload-url",
+		bytes.NewBufferString(`{"content_type":"application/pdf","byte_size":1024}`))
+	badMimeReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	badMimeRec := httptest.NewRecorder()
+	srv.ServeHTTP(badMimeRec, badMimeReq)
+	if badMimeRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid avatar mime, got %d", badMimeRec.Code)
+	}
+
+	uploadReq := httptest.NewRequest(http.MethodPost, "/v1/me/avatar/upload-url",
+		bytes.NewBufferString(`{"content_type":"image/jpeg","byte_size":24000}`))
+	uploadReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	uploadRec := httptest.NewRecorder()
+	srv.ServeHTTP(uploadRec, uploadReq)
+	if uploadRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on avatar upload-url, got %d: %s", uploadRec.Code, uploadRec.Body.String())
+	}
+	var uploadResp struct {
+		UploadURL string `json:"upload_url"`
+		AvatarURL string `json:"avatar_url"`
+		ObjectKey string `json:"object_key"`
+	}
+	_ = json.Unmarshal(uploadRec.Body.Bytes(), &uploadResp)
+	if uploadResp.UploadURL == "" || uploadResp.AvatarURL == "" || uploadResp.ObjectKey == "" {
+		t.Fatalf("incomplete upload-url response: %+v", uploadResp)
+	}
+
+	// Returning Google sign-in must NOT overwrite the user's chosen avatar.
+	reLogin := signInMockUser(t, srv, "mock:alice@billboard.app:Alice")
+	if reLogin.User.AvatarURL != "https://cdn.example.com/a.jpg" {
+		t.Fatalf("expected custom avatar preserved across Google re-login, got %q", reLogin.User.AvatarURL)
+	}
 }

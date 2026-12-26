@@ -22,6 +22,11 @@ type Config struct {
 	RefreshTokenTTL      time.Duration
 	InternalSecret       string
 	ErlangRealtimeURL    string
+	R2AccountID          string
+	R2AccessKeyID        string
+	R2SecretAccessKey    string
+	R2Bucket             string
+	R2PublicBaseURL      string
 	AllowedOrigins       []string
 	RequestTimeout       time.Duration
 	GlobalRatePerMinute  int
@@ -49,6 +54,11 @@ func LoadEnvConfig() (Config, error) {
 		RefreshTokenTTL:     time.Duration(readEnvInt("REFRESH_TOKEN_TTL_DAYS", 30)) * 24 * time.Hour,
 		InternalSecret:      readEnvString("INTERNAL_SECRET", "dev-internal-secret"),
 		ErlangRealtimeURL:   readEnvString("ERLANG_REALTIME_URL", "http://localhost:8081"),
+		R2AccountID:         readEnvString("R2_ACCOUNT_ID", ""),
+		R2AccessKeyID:       readEnvString("R2_ACCESS_KEY_ID", ""),
+		R2SecretAccessKey:   readEnvString("R2_SECRET_ACCESS_KEY", ""),
+		R2Bucket:            readEnvString("R2_BUCKET", ""),
+		R2PublicBaseURL:     strings.TrimRight(readEnvString("R2_PUBLIC_BASE_URL", ""), "/"),
 		AllowedOrigins:      readEnvCSV("ALLOWED_ORIGINS"),
 		RequestTimeout:      time.Duration(readEnvInt("REQUEST_TIMEOUT_SECONDS", 20)) * time.Second,
 		GlobalRatePerMinute: readEnvInt("RATE_LIMIT_GLOBAL_PER_MIN", 180),
@@ -63,6 +73,14 @@ func LoadEnvConfig() (Config, error) {
 
 func (c Config) IsProduction() bool {
 	return strings.EqualFold(c.Env, "production")
+}
+
+func (c Config) HasR2Storage() bool {
+	return c.R2AccountID != "" &&
+		c.R2AccessKeyID != "" &&
+		c.R2SecretAccessKey != "" &&
+		c.R2Bucket != "" &&
+		c.R2PublicBaseURL != ""
 }
 
 func validateConfig(cfg Config) error {

@@ -11,6 +11,7 @@ import (
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/platform/middleware"
+	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/user/avatar"
 	"billboard-backent/api/internal/user/bio"
 	"billboard-backent/api/internal/user/country"
@@ -29,6 +30,7 @@ type RouterDependencies struct {
 	Sessions       session.SessionStore
 	Tokens         *session.JWTTokenManager
 	GoogleVerifier *google.GoogleTokenVerifier
+	R2Presigner    *storage.R2Presigner
 	PingDatabase   func(ctx context.Context) error
 }
 
@@ -91,6 +93,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	updateBio := bio.NewUpdateBioHandler(deps.Users)
 	updateLocation := location.NewUpdateLocationHandler(deps.Users)
 	updateAvatar := avatar.NewUpdateAvatarHandler(deps.Users)
+	createAvatarUpload := avatar.NewCreateAvatarUploadHandler(deps.R2Presigner)
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Use(globalLimiter.LimitRequests)
@@ -111,6 +114,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Patch("/me/bio", updateBio.UpdateUserBio)
 			protected.Patch("/me/location", updateLocation.UpdateUserLocation)
 			protected.Patch("/me/avatar", updateAvatar.UpdateUserAvatar)
+			protected.Post("/me/avatar/upload-url", createAvatarUpload.CreateAvatarUploadURL)
 		})
 	})
 
