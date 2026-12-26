@@ -107,7 +107,7 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 	}
 
 	uploadReq := httptest.NewRequest(http.MethodPost, "/v1/me/avatar/upload-url",
-		bytes.NewBufferString(`{"content_type":"image/webp","thumb_bytes":6000,"medium_bytes":32000,"high_bytes":110000}`))
+		bytes.NewBufferString(`{"content_type":"image/webp","thumb_bytes":6000,"medium_bytes":32000,"high_bytes":110000,"width":960,"height":720}`))
 	uploadReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
 	uploadRec := httptest.NewRecorder()
 	srv.ServeHTTP(uploadRec, uploadReq)
@@ -116,6 +116,8 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 	}
 	var uploadResp struct {
 		AvatarURL string `json:"avatar_url"`
+		Width     int    `json:"width"`
+		Height    int    `json:"height"`
 		Thumb     struct {
 			UploadURL string `json:"upload_url"`
 		} `json:"thumb"`
@@ -127,7 +129,8 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 		} `json:"high"`
 	}
 	_ = json.Unmarshal(uploadRec.Body.Bytes(), &uploadResp)
-	if uploadResp.AvatarURL == "" || uploadResp.Thumb.UploadURL == "" || uploadResp.Medium.UploadURL == "" || uploadResp.High.UploadURL == "" {
+	if uploadResp.AvatarURL == "" || uploadResp.Width != 960 || uploadResp.Height != 720 ||
+		uploadResp.Thumb.UploadURL == "" || uploadResp.Medium.UploadURL == "" || uploadResp.High.UploadURL == "" {
 		t.Fatalf("incomplete 3-tier upload-url response: %+v", uploadResp)
 	}
 

@@ -19,11 +19,20 @@ type ImageVariantSizes struct {
 	HighBytes   int64 `json:"high_bytes"`
 }
 
+// ImageDimensions stores the final rendered pixel width & height of an uploaded image
+// so UI clients can fit containers cleanly before downloading a single byte.
+type ImageDimensions struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
 // ThreeTierUploadSet holds the 3 short-lived R2 PUT URLs for thumb, medium, and high WebP variants.
 type ThreeTierUploadSet struct {
 	ImageID     string          `json:"image_id"`
 	BaseKey     string          `json:"base_key"`
 	ContentType string          `json:"content_type"`
+	Width       int             `json:"width,omitempty"`
+	Height      int             `json:"height,omitempty"`
 	Thumb       PresignedUpload `json:"thumb"`
 	Medium      PresignedUpload `json:"medium"`
 	High        PresignedUpload `json:"high"`
@@ -82,13 +91,29 @@ func ValidateImageVariantSizes(sizes ImageVariantSizes, policy ImageCategoryPoli
 	return nil
 }
 
+func ValidateImageDimensions(dims ImageDimensions, minWidth, minHeight int) error {
+	if dims.Width == 0 && dims.Height == 0 {
+		return nil
+	}
+	if dims.Width < minWidth || dims.Height < minHeight {
+		return fmt.Errorf("image dimensions must be at least %dx%d px", minWidth, minHeight)
+	}
+	if dims.Width > 10000 || dims.Height > 10000 {
+		return fmt.Errorf("image dimensions must not exceed 10000x10000 px")
+	}
+	return nil
+}
+
 // PresignThreeTierImage generates 3 direct-to-R2 PUT URLs under one logical image folder:
 // `<prefix>/<ownerID>/<imageID>/{thumb,medium,high}.<ext>`.
+// When dims are provided, `?w=<W>&h=<H>` is appended to PublicURL so UIs know the exact
+// aspect ratio before downloading the image bytes.
 func (p *R2Presigner) PresignThreeTierImage(
 	policy ImageCategoryPolicy,
 	ownerID string,
 	imageID string,
 	contentType string,
+	dims ImageDimensions,
 	ttl time.Duration,
 ) (ThreeTierUploadSet, error) {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
@@ -111,10 +136,19 @@ func (p *R2Presigner) PresignThreeTierImage(
 		return ThreeTierUploadSet{}, err
 	}
 
+	if dims.Width > 0 && dims.Height > 0 {
+		sizeQuery := fmt.Sprintf("?w=%d&h=%d", dims.Width, dims.Height)
+		thumb.PublicURL += sizeQuery
+		medium.PublicURL += sizeQuery
+		high.PublicURL += sizeQuery
+	}
+
 	return ThreeTierUploadSet{
 		ImageID:     imageID,
 		BaseKey:     baseKey,
 		ContentType: ct,
+		Width:       dims.Width,
+		Height:      dims.Height,
 		Thumb:       thumb,
 		Medium:      medium,
 		High:        high,

@@ -34,8 +34,16 @@ func (h *CreateAvatarUploadHandler) CreateAvatarUploadURL(w http.ResponseWriter,
 		ThumbBytes  int64  `json:"thumb_bytes"`
 		MediumBytes int64  `json:"medium_bytes"`
 		HighBytes   int64  `json:"high_bytes"`
+		Width       int    `json:"width"`
+		Height      int    `json:"height"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	dims := storage.ImageDimensions{Width: req.Width, Height: req.Height}
+	if err := storage.ValidateImageDimensions(dims, 160, 160); err != nil {
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_dimensions", err.Error())
 		return
 	}
 
@@ -58,6 +66,7 @@ func (h *CreateAvatarUploadHandler) CreateAvatarUploadURL(w http.ResponseWriter,
 		userID,
 		imageID,
 		contentType,
+		dims,
 		5*time.Minute,
 	)
 	if err != nil {
@@ -69,6 +78,8 @@ func (h *CreateAvatarUploadHandler) CreateAvatarUploadURL(w http.ResponseWriter,
 		"image_id":     uploads.ImageID,
 		"base_key":     uploads.BaseKey,
 		"content_type": uploads.ContentType,
+		"width":        uploads.Width,
+		"height":       uploads.Height,
 		"avatar_url":   uploads.High.PublicURL,
 		"thumb":        uploads.Thumb,
 		"medium":       uploads.Medium,
