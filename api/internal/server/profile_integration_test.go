@@ -45,14 +45,14 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 	if r := patch("", "/v1/me/country", `{"country_code":"UG"}`); r.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without token, got %d", r.Code)
 	}
-	if r := patch(alice.Tokens.AccessToken, "/v1/me/country", `{"country_code":"UG","extra":true}`); r.Code != http.StatusBadRequest {
+	if r := patch(alice.Tokens.AccessToken, "/v1/me/country", `{"country_code":"256","extra":true}`); r.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for unknown field, got %d", r.Code)
 	}
-	if r := patch(alice.Tokens.AccessToken, "/v1/me/country", `{"country_code":"UGA"}`); r.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid country, got %d", r.Code)
+	if r := patch(alice.Tokens.AccessToken, "/v1/me/country", `{"country_code":"UG"}`); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-numeric country code, got %d", r.Code)
 	}
 
-	countryRec := patch(alice.Tokens.AccessToken, "/v1/me/country", `{"country_code":"ug"}`)
+	countryRec := patch(alice.Tokens.AccessToken, "/v1/me/country", `{"country_code":"+256"}`)
 	if countryRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on country update, got %d: %s", countryRec.Code, countryRec.Body.String())
 	}
@@ -61,7 +61,7 @@ func TestPerFieldProfileEndpoints(t *testing.T) {
 		NeedsCountry bool         `json:"needs_country"`
 	}
 	_ = json.Unmarshal(countryRec.Body.Bytes(), &countryResp)
-	if countryResp.User.CountryCode != "UG" || countryResp.NeedsCountry {
+	if countryResp.User.CountryCode != "256" || countryResp.NeedsCountry {
 		t.Fatalf("unexpected country response: %+v", countryResp)
 	}
 

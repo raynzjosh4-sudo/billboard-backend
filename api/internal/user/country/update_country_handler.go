@@ -29,7 +29,7 @@ func (h *UpdateCountryHandler) UpdateUserCountry(w http.ResponseWriter, r *http.
 	}
 	code, valid := ValidateCountryCode(req.CountryCode)
 	if !valid {
-		httpkit.WriteError(w, http.StatusBadRequest, "invalid_country", "country_code must be a 2-letter ISO code (e.g. UG)")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_country", "country_code must be a 1 to 4 digit calling code (e.g. 256)")
 		return
 	}
 	user, err := h.users.UpdateUserCountry(r.Context(), userID, code)
