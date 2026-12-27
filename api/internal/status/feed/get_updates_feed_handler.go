@@ -1,0 +1,96 @@
+package statusfeed
+
+import (
+	"net/http"
+	"strings"
+
+	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/platform/httpkit"
+	"billboard-backent/api/internal/social"
+	"billboard-backent/api/internal/user/profile"
+	"github.com/go-chi/chi/v5"
+)
+
+type StatusFeedHandler struct {
+	feed   FeedStore
+	social social.SocialStore
+	users  profile.UserStore
+}
+
+func NewStatusFeedHandler(feed FeedStore, socialStore social.SocialStore, users profile.UserStore) *StatusFeedHandler {
+	return &StatusFeedHandler{feed: feed, social: socialStore, users: users}
+}
+
+func (h *StatusFeedHandler) GetUpdatesFeed(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	tab := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tab")))
+	switch tab {
+	case "", "for_you":
+		tab = "for_you"
+	case "following", "nearby", "trending":
+	default:
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_tab", "tab must be for_you, following, nearby, or trending")
+		return
+	}
+
+	viewerCountry := ""
+	if h.users != nil {
+		if u, err := h.users.GetUserByID(r.Context(), viewerID); err == nil {
+			viewerCountry = u.CountryCode
+		}
+	}
+	interests := []string{}
+	if h.social != nil {
+		if list, err := h.social.GetUserInterests(r.Context(), viewerID); err == nil {
+			interests = list
+		}
+	}
+
+	groups, err := h.feed.ListFeedGroups(r.Context(), viewerID, viewerCountry, tab, interests, 25)
+	if err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load status feed")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		"tab":    tab,
+		"groups": groups,
+	})
+}
+
+func (h *StatusFeedHandler) RecordStatusSignal(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	statusID := strings.TrimSpace(chi.URLParam(r, "statusID"))
+	if statusID == "" {
+		httpkit.WriteError(w, http.StatusBadRequest, "missing_status_id", "Status ID is required")
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+		Reason string `json:"reason"`
+	}
+	if !httpkit.DecodeJSON(w, r, &req) {
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "view", "complete", "rewatch", "share", "profile_visit", "fast_skip", "not_interested", "show_fewer", "report":
+	default:
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_action", "Unsupported status signal action")
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if len([]rune(reason)) > 200 {
+		reason = string([]rune(reason)[:200])
+	}
+	if err := h.feed.RecordSignal(r.Context(), viewerID, statusID, action, reason); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not record signal")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"recorded": true, "action": action})
+}

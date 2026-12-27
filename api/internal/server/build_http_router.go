@@ -11,14 +11,17 @@ import (
 	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/bells"
+	"billboard-backent/api/internal/contacts"
 	"billboard-backent/api/internal/platform/config"
 	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/platform/middleware"
 	"billboard-backent/api/internal/platform/sms"
 	"billboard-backent/api/internal/platform/storage"
+	"billboard-backent/api/internal/social"
 	statuscreate "billboard-backent/api/internal/status/create"
 	statusdelete "billboard-backent/api/internal/status/delete"
+	statusfeed "billboard-backent/api/internal/status/feed"
 	statuslist "billboard-backent/api/internal/status/list"
 	statusmedia "billboard-backent/api/internal/status/media"
 	statusmodel "billboard-backent/api/internal/status/model"
@@ -42,6 +45,8 @@ type RouterDependencies struct {
 	Users          profile.UserStore
 	Sessions       session.SessionStore
 	Statuses       statusmodel.StatusStore
+	Social         social.SocialStore
+	Feed           statusfeed.FeedStore
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
 	Tokens         *session.JWTTokenManager
@@ -136,6 +141,17 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	createBell := bells.NewCreateBellHandler(deps.Users, erlangBells)
 	listBells := bells.NewListBellsHandler(erlangBells)
 	respondBell := bells.NewRespondBellHandler(deps.Users, erlangBells)
+	socialStore := deps.Social
+	if socialStore == nil {
+		socialStore = social.NewMemorySocialStore()
+	}
+	feedStore := deps.Feed
+	if feedStore == nil {
+		feedStore = statusfeed.NewMemoryFeedStore()
+	}
+	contactSync := contacts.NewContactSyncHandler(socialStore)
+	socialActions := social.NewSocialActionHandler(socialStore, deps.Users)
+	statusFeed := statusfeed.NewStatusFeedHandler(feedStore, socialStore, deps.Users)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
 
@@ -181,6 +197,18 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Get("/me/bells/unread-count", listBells.GetMyUnreadCount)
 			protected.Post("/bells/{bellID}/accept", respondBell.AcceptBell)
 			protected.Post("/bells/{bellID}/reply", respondBell.ReplyBell)
+			protected.Post("/contacts/sync", contactSync.SyncHashedContacts)
+			protected.Delete("/contacts", contactSync.ClearSyncedContacts)
+			protected.Post("/users/{userID}/follow", socialActions.FollowUser)
+			protected.Delete("/users/{userID}/follow", socialActions.UnfollowUser)
+			protected.Post("/users/{userID}/block", socialActions.BlockUser)
+			protected.Delete("/users/{userID}/block", socialActions.UnblockUser)
+			protected.Post("/users/{userID}/mute", socialActions.MuteUser)
+			protected.Delete("/users/{userID}/mute", socialActions.UnmuteUser)
+			protected.Patch("/me/interests", socialActions.UpdateInterests)
+			protected.Get("/users/discover", socialActions.DiscoverCreators)
+			protected.Get("/statuses/feed", statusFeed.GetUpdatesFeed)
+			protected.Post("/statuses/{statusID}/signal", statusFeed.RecordStatusSignal)
 		})
 	})
 

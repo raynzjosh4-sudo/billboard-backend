@@ -15,6 +15,8 @@ import (
 	"billboard-backent/api/internal/platform/sms"
 	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/server"
+	"billboard-backent/api/internal/social"
+	statusfeed "billboard-backent/api/internal/status/feed"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -32,6 +34,8 @@ func main() {
 		userStore    profile.UserStore
 		sessionStore session.SessionStore
 		statusStore  statusmodel.StatusStore
+		socialStore  social.SocialStore
+		feedStore    statusfeed.FeedStore
 		otpStore     emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
 		pingDB       func(ctx context.Context) error
@@ -47,6 +51,8 @@ func main() {
 		userStore = profile.NewPostgresUserStore(pool)
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = statusmodel.NewPostgresStatusStore(pool)
+		socialStore = social.NewPostgresSocialStore(pool)
+		feedStore = statusfeed.NewPostgresFeedStore(pool)
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -56,6 +62,8 @@ func main() {
 		userStore = profile.NewMemoryUserStore()
 		sessionStore = session.NewMemorySessionStore()
 		statusStore = statusmodel.NewMemoryStatusStore()
+		socialStore = social.NewMemorySocialStore()
+		feedStore = statusfeed.NewMemoryFeedStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
 		closeDB = func() {}
@@ -102,6 +110,8 @@ func main() {
 		Users:          userStore,
 		Sessions:       sessionStore,
 		Statuses:       statusStore,
+		Social:         socialStore,
+		Feed:           feedStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,
 		Tokens:         tokens,

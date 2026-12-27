@@ -1,0 +1,221 @@
+package social
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+)
+
+func (s *PostgresSocialStore) FollowUser(ctx context.Context, followerID, followeeID string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO follows (follower_id, followee_id)
+		VALUES ($1, $2)
+		ON CONFLICT (follower_id, followee_id) DO NOTHING`, followerID, followeeID)
+	return err
+}
+
+func (s *PostgresSocialStore) UnfollowUser(ctx context.Context, followerID, followeeID string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2`, followerID, followeeID)
+	return err
+}
+
+func (s *PostgresSocialStore) IsFollowing(ctx context.Context, followerID, followeeID string) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2)`,
+		followerID, followeeID).Scan(&exists)
+	return exists, err
+}
+
+func (s *PostgresSocialStore) BlockUser(ctx context.Context, blockerID, blockedID string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2)
+		ON CONFLICT (blocker_id, blocked_id) DO NOTHING`, blockerID, blockedID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM follows
+		WHERE (follower_id = $1 AND followee_id = $2)
+		   OR (follower_id = $2 AND followee_id = $1)`, blockerID, blockedID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *PostgresSocialStore) UnblockUser(ctx context.Context, blockerID, blockedID string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2`, blockerID, blockedID)
+	return err
+}
+
+func (s *PostgresSocialStore) MuteUser(ctx context.Context, muterID, mutedID string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO user_mutes (muter_id, muted_id) VALUES ($1, $2)
+		ON CONFLICT (muter_id, muted_id) DO NOTHING`, muterID, mutedID)
+	return err
+}
+
+func (s *PostgresSocialStore) UnmuteUser(ctx context.Context, muterID, mutedID string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM user_mutes WHERE muter_id = $1 AND muted_id = $2`, muterID, mutedID)
+	return err
+}
+
+func (s *PostgresSocialStore) UpdateUserInterests(ctx context.Context, userID string, interests []string) error {
+	raw, err := json.Marshal(interests)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE users SET interests = $2::jsonb, updated_at = NOW() WHERE id = $1`, userID, string(raw))
+	return err
+}
+
+func (s *PostgresSocialStore) UpdateUserLanguage(ctx context.Context, userID, langCode string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE users SET language_code = $2, updated_at = NOW() WHERE id = $1`, userID, strings.ToLower(strings.TrimSpace(langCode)))
+	return err
+}
+
+func (s *PostgresSocialStore) GetUserInterests(ctx context.Context, userID string) ([]string, error) {
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(interests, '[]'::jsonb) FROM users WHERE id = $1`, userID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var out []string
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return []string{}, nil
+	}
+	return out, nil
+}
+
+func (s *PostgresSocialStore) ReplaceContactHashes(ctx context.Context, ownerID string, entries []ContactHashEntry) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, entry := range entries {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO user_contact_hashes (owner_user_id, contact_hash, kind, updated_at)
+			VALUES ($1, $2, $3, NOW())
+			ON CONFLICT (owner_user_id, contact_hash) DO UPDATE SET updated_at = NOW()`,
+			ownerID, entry.Hash, entry.Kind); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *PostgresSocialStore) DeleteContactHashes(ctx context.Context, ownerID string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM user_contact_hashes WHERE owner_user_id = $1`, ownerID)
+	return err
+}
+
+func (s *PostgresSocialStore) MatchContactUsers(ctx context.Context, ownerID string, hashes []string) ([]DiscoveredCreator, error) {
+	if len(hashes) == 0 {
+		return []DiscoveredCreator{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.username, u.display_name, u.avatar_url, u.country_code, u.location_label,
+		       u.is_public,
+		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
+		       (SELECT COUNT(*) FROM follows mf
+		         WHERE mf.followee_id = u.id
+		           AND mf.follower_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))::int AS mutual_count,
+		       (SELECT COUNT(*) FROM statuses st
+		         WHERE st.user_id = u.id AND st.status_state = 'active' AND st.expires_at > NOW())::int AS active_statuses
+		FROM users u
+		WHERE u.id <> $1
+		  AND (u.phone_hash = ANY($2) OR u.email_hash = ANY($2))
+		  AND NOT EXISTS (
+		      SELECT 1 FROM user_blocks b
+		      WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+		         OR (b.blocker_id = u.id AND b.blocked_id = $1)
+		  )
+		ORDER BY active_statuses DESC, mutual_count DESC, u.created_at DESC
+		LIMIT 60`, ownerID, hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]DiscoveredCreator, 0)
+	for rows.Next() {
+		var c DiscoveredCreator
+		if err := rows.Scan(
+			&c.ID, &c.Username, &c.DisplayName, &c.AvatarURL, &c.CountryCode,
+			&c.LocationLabel, &c.IsPublic, &c.IsFollowing, &c.MutualCount, &c.ActiveStatuses,
+		); err != nil {
+			return nil, err
+		}
+		c.FromContacts = true
+		if c.MutualCount > 0 {
+			c.Reason = "From your contacts · mutual friends"
+		} else {
+			c.Reason = "From your contacts"
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, viewerCountry string, limit int) ([]DiscoveredCreator, error) {
+	if limit <= 0 || limit > 60 {
+		limit = 20
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.username, u.display_name, u.avatar_url, u.country_code, u.location_label,
+		       u.is_public,
+		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
+		       EXISTS(SELECT 1 FROM user_contact_hashes ch
+		               WHERE ch.owner_user_id = $1
+		                 AND (ch.contact_hash = u.phone_hash OR ch.contact_hash = u.email_hash)) AS from_contacts,
+		       (SELECT COUNT(*) FROM follows mf
+		         WHERE mf.followee_id = u.id
+		           AND mf.follower_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))::int AS mutual_count,
+		       (SELECT COUNT(*) FROM statuses st
+		         WHERE st.user_id = u.id AND st.status_state = 'active' AND st.expires_at > NOW())::int AS active_statuses
+		FROM users u
+		WHERE u.id <> $1
+		  AND NOT EXISTS (
+		      SELECT 1 FROM user_blocks b
+		      WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+		         OR (b.blocker_id = u.id AND b.blocked_id = $1)
+		  )
+		ORDER BY from_contacts DESC,
+		         mutual_count DESC,
+		         (CASE WHEN $2 <> '' AND u.country_code = $2 THEN 1 ELSE 0 END) DESC,
+		         active_statuses DESC,
+		         u.created_at DESC
+		LIMIT $3`, viewerID, viewerCountry, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]DiscoveredCreator, 0)
+	for rows.Next() {
+		var c DiscoveredCreator
+		if err := rows.Scan(
+			&c.ID, &c.Username, &c.DisplayName, &c.AvatarURL, &c.CountryCode,
+			&c.LocationLabel, &c.IsPublic, &c.IsFollowing, &c.FromContacts,
+			&c.MutualCount, &c.ActiveStatuses,
+		); err != nil {
+			return nil, err
+		}
+		switch {
+		case c.FromContacts:
+			c.Reason = "From your contacts"
+		case c.MutualCount > 0:
+			c.Reason = "Mutual friends"
+		case viewerCountry != "" && c.CountryCode == viewerCountry && c.LocationLabel != "":
+			c.Reason = "Near " + c.LocationLabel
+		case viewerCountry != "" && c.CountryCode == viewerCountry:
+			c.Reason = "In your country"
+		default:
+			c.Reason = "Active on Billboard"
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

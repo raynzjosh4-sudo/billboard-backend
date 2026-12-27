@@ -1,0 +1,156 @@
+package social
+
+import (
+	"net/http"
+	"strings"
+
+	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/platform/httpkit"
+	"billboard-backent/api/internal/user/profile"
+	"github.com/go-chi/chi/v5"
+)
+
+type SocialActionHandler struct {
+	store SocialStore
+	users profile.UserStore
+}
+
+func NewSocialActionHandler(store SocialStore, users profile.UserStore) *SocialActionHandler {
+	return &SocialActionHandler{store: store, users: users}
+}
+
+func (h *SocialActionHandler) FollowUser(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if targetID == "" || targetID == viewerID {
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_target", "Cannot follow yourself")
+		return
+	}
+	if err := h.store.FollowUser(r.Context(), viewerID, targetID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not follow user")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"following": true, "user_id": targetID})
+}
+
+func (h *SocialActionHandler) UnfollowUser(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if err := h.store.UnfollowUser(r.Context(), viewerID, targetID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not unfollow user")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"following": false, "user_id": targetID})
+}
+
+func (h *SocialActionHandler) BlockUser(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if targetID == "" || targetID == viewerID {
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_target", "Invalid target user")
+		return
+	}
+	if err := h.store.BlockUser(r.Context(), viewerID, targetID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not block user")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"blocked": true, "user_id": targetID})
+}
+
+func (h *SocialActionHandler) UnblockUser(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if err := h.store.UnblockUser(r.Context(), viewerID, targetID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not unblock user")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"blocked": false, "user_id": targetID})
+}
+
+func (h *SocialActionHandler) MuteUser(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if targetID == "" || targetID == viewerID {
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_target", "Invalid target user")
+		return
+	}
+	if err := h.store.MuteUser(r.Context(), viewerID, targetID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not mute user")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"muted": true, "user_id": targetID})
+}
+
+func (h *SocialActionHandler) UnmuteUser(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if err := h.store.UnmuteUser(r.Context(), viewerID, targetID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not unmute user")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"muted": false, "user_id": targetID})
+}
+
+func (h *SocialActionHandler) UpdateInterests(w http.ResponseWriter, r *http.Request) {
+	userID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Interests []string `json:"interests"`
+	}
+	if !httpkit.DecodeJSON(w, r, &req) {
+		return
+	}
+	cleaned := make([]string, 0, len(req.Interests))
+	seen := map[string]bool{}
+	for _, raw := range req.Interests {
+		t := strings.ToLower(strings.TrimSpace(raw))
+		if t != "" && len([]rune(t)) <= 32 && !seen[t] && len(cleaned) < 20 {
+			seen[t] = true
+			cleaned = append(cleaned, t)
+		}
+	}
+	if err := h.store.UpdateUserInterests(r.Context(), userID, cleaned); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not save interests")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"interests": cleaned})
+}
+
+func (h *SocialActionHandler) DiscoverCreators(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	viewerCountry := ""
+	if h.users != nil {
+		if u, err := h.users.GetUserByID(r.Context(), viewerID); err == nil {
+			viewerCountry = u.CountryCode
+		}
+	}
+	creators, err := h.store.DiscoverCreators(r.Context(), viewerID, viewerCountry, 25)
+	if err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load suggested creators")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"creators": creators})
+}

@@ -1,0 +1,252 @@
+package statusfeed
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	statusmodel "billboard-backent/api/internal/status/model"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type FeedAuthorGroup struct {
+	AuthorID       string           `json:"author_id"`
+	Username       string           `json:"username"`
+	DisplayName    string           `json:"display_name"`
+	AvatarURL      string           `json:"avatar_url"`
+	CountryCode    string           `json:"country_code"`
+	LocationLabel  string           `json:"location_label"`
+	IsPublic       bool             `json:"is_public"`
+	IsFollowing    bool             `json:"is_following"`
+	FromContacts   bool             `json:"from_contacts"`
+	MutualCount    int              `json:"mutual_count"`
+	AllViewed      bool             `json:"all_viewed"`
+	ReasonLabel    string           `json:"reason_label"`
+	PriorityTier   int              `json:"priority_tier"`
+	LatestAt       time.Time        `json:"latest_at"`
+	Statuses       []FeedStatusItem `json:"statuses"`
+}
+
+type FeedStatusItem struct {
+	statusmodel.Status
+	Topic             string `json:"topic"`
+	LanguageCode      string `json:"language_code"`
+	DistributionStage string `json:"distribution_stage"`
+	ViewedByMe        bool   `json:"viewed_by_me"`
+	ReasonLabel       string `json:"reason_label"`
+}
+
+type FeedStore interface {
+	ListFeedGroups(ctx context.Context, viewerID, viewerCountry, tab string, interests []string, limit int) ([]FeedAuthorGroup, error)
+	RecordSignal(ctx context.Context, viewerID, statusID, action, reason string) error
+}
+
+type MemoryFeedStore struct{}
+
+func NewMemoryFeedStore() *MemoryFeedStore { return &MemoryFeedStore{} }
+
+func (s *MemoryFeedStore) ListFeedGroups(_ context.Context, _, _, _ string, _ []string, _ int) ([]FeedAuthorGroup, error) {
+	return []FeedAuthorGroup{}, nil
+}
+
+func (s *MemoryFeedStore) RecordSignal(_ context.Context, _, _, _, _ string) error {
+	return nil
+}
+
+type PostgresFeedStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresFeedStore(pool *pgxpool.Pool) *PostgresFeedStore {
+	return &PostgresFeedStore{pool: pool}
+}
+
+func (s *PostgresFeedStore) ListFeedGroups(
+	ctx context.Context,
+	viewerID, viewerCountry, tab string,
+	interests []string,
+	limit int,
+) ([]FeedAuthorGroup, error) {
+	if limit <= 0 || limit > 40 {
+		limit = 25
+	}
+	interestSet := make(map[string]bool, len(interests))
+	for _, it := range interests {
+		if t := strings.ToLower(strings.TrimSpace(it)); t != "" {
+			interestSet[t] = true
+		}
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT st.id, st.user_id, st.kind, st.caption, st.media_url, st.thumb_url, st.hls_url,
+		       st.processing_state, st.dominant_color, st.media_width, st.media_height, st.duration_ms,
+		       st.audience, st.poll_scope, st.location_label, st.meta_json, st.media_items_json,
+		       st.status_state, st.views_count, st.reactions_count, st.comments_count,
+		       st.created_at, st.expires_at,
+		       COALESCE(st.topic, ''), COALESCE(st.language_code, 'en'), COALESCE(st.distribution_stage, 'initial_test'),
+		       u.username, u.display_name, u.avatar_url, u.country_code, u.location_label, u.is_public,
+		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
+		       EXISTS(SELECT 1 FROM user_contact_hashes ch
+		               WHERE ch.owner_user_id = $1
+		                 AND (ch.contact_hash = u.phone_hash OR ch.contact_hash = u.email_hash)) AS from_contacts,
+		       (SELECT COUNT(*) FROM follows mf
+		         WHERE mf.followee_id = u.id
+		           AND mf.follower_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))::int AS mutual_count,
+		       EXISTS(SELECT 1 FROM status_activity sa
+		               WHERE sa.actor_id = $1 AND sa.action_type = 'view' AND sa.status_id = st.id) AS viewed_by_me
+		FROM statuses st
+		JOIN users u ON u.id = st.user_id
+		WHERE st.user_id <> $1
+		  AND st.status_state = 'active'
+		  AND st.processing_state = 'ready'
+		  AND COALESCE(st.moderation_state, 'allowed') = 'allowed'
+		  AND st.expires_at > NOW()
+		  AND NOT EXISTS (
+		      SELECT 1 FROM user_blocks b
+		      WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+		         OR (b.blocker_id = u.id AND b.blocked_id = $1)
+		  )
+		  AND NOT EXISTS (
+		      SELECT 1 FROM user_mutes m WHERE m.muter_id = $1 AND m.muted_id = u.id
+		  )
+		  AND NOT EXISTS (
+		      SELECT 1 FROM status_feedback fb
+		      WHERE fb.user_id = $1 AND fb.status_id = st.id AND fb.action = 'not_interested'
+		  )
+		  AND (
+		      (st.audience = 'public' AND (u.is_public = TRUE OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id)))
+		      OR (st.audience = 'followers_except'
+		          AND EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id)
+		          AND NOT EXISTS(SELECT 1 FROM audience_exclusions ae WHERE ae.owner_user_id = u.id AND ae.excluded_user_id = $1))
+		      OR (st.audience = 'close_friends'
+		          AND EXISTS(SELECT 1 FROM close_friends cf WHERE cf.owner_user_id = u.id AND cf.friend_user_id = $1))
+		  )
+		ORDER BY st.created_at DESC
+		LIMIT 180`, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	groupMap := map[string]*FeedAuthorGroup{}
+	order := make([]string, 0)
+	for rows.Next() {
+		var item FeedStatusItem
+		var authorUsername, authorDisplay, authorAvatar, authorCountry, authorLoc string
+		var authorPublic, isFollowing, fromContacts bool
+		var mutualCount int
+		if err := rows.Scan(
+			&item.ID, &item.UserID, &item.Kind, &item.Caption, &item.MediaURL, &item.ThumbURL, &item.HLSURL,
+			&item.ProcessingState, &item.DominantColor, &item.MediaWidth, &item.MediaHeight, &item.DurationMs,
+			&item.Audience, &item.PollScope, &item.LocationLabel, &item.MetaJSON, &item.MediaItemsJSON,
+			&item.StatusState, &item.ViewsCount, &item.ReactionsCount, &item.CommentsCount,
+			&item.CreatedAt, &item.ExpiresAt,
+			&item.Topic, &item.LanguageCode, &item.DistributionStage,
+			&authorUsername, &authorDisplay, &authorAvatar, &authorCountry, &authorLoc, &authorPublic,
+			&isFollowing, &fromContacts, &mutualCount, &item.ViewedByMe,
+		); err != nil {
+			return nil, err
+		}
+		if len(item.MetaJSON) == 0 {
+			item.MetaJSON = json.RawMessage(`{}`)
+		}
+		if len(item.MediaItemsJSON) == 0 {
+			item.MediaItemsJSON = json.RawMessage(`[]`)
+		}
+
+		// Tab filtering
+		if tab == "following" && !isFollowing && !fromContacts {
+			continue
+		}
+		if tab == "nearby" && viewerCountry != "" && authorCountry != viewerCountry {
+			continue
+		}
+
+		item.ReasonLabel = computeReasonLabel(item, viewerCountry, authorCountry, authorLoc, isFollowing, fromContacts, mutualCount, interestSet)
+		grp, exists := groupMap[item.UserID]
+		if !exists {
+			grp = &FeedAuthorGroup{
+				AuthorID:      item.UserID,
+				Username:      authorUsername,
+				DisplayName:   authorDisplay,
+				AvatarURL:     authorAvatar,
+				CountryCode:   authorCountry,
+				LocationLabel: authorLoc,
+				IsPublic:      authorPublic,
+				IsFollowing:   isFollowing,
+				FromContacts:  fromContacts,
+				MutualCount:   mutualCount,
+				AllViewed:     true,
+				ReasonLabel:   item.ReasonLabel,
+				LatestAt:      item.CreatedAt,
+				Statuses:      []FeedStatusItem{},
+			}
+			groupMap[item.UserID] = grp
+			order = append(order, item.UserID)
+		}
+		if !item.ViewedByMe {
+			grp.AllViewed = false
+		}
+		if item.CreatedAt.After(grp.LatestAt) {
+			grp.LatestAt = item.CreatedAt
+		}
+		grp.Statuses = append(grp.Statuses, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	groups := make([]FeedAuthorGroup, 0, len(order))
+	for _, id := range order {
+		g := groupMap[id]
+		g.PriorityTier = computePriorityTier(*g, viewerCountry, interestSet)
+		groups = append(groups, *g)
+	}
+	sortFeedGroups(groups, tab)
+	if len(groups) > limit {
+		groups = groups[:limit]
+	}
+	return groups, nil
+}
+
+func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID, action, reason string) error {
+	switch action {
+	case "view", "complete":
+		_, _ = s.pool.Exec(ctx, `
+			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
+			VALUES ($1, $2, 'view', $3)`, statusID, viewerID, action)
+		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET views_count = views_count + 1 WHERE id = $1`, statusID)
+	case "rewatch":
+		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET rewatches_count = rewatches_count + 1 WHERE id = $1`, statusID)
+	case "share":
+		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET shares_count = shares_count + 1 WHERE id = $1`, statusID)
+	case "profile_visit":
+		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET profile_visits_count = profile_visits_count + 1 WHERE id = $1`, statusID)
+	case "fast_skip":
+		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET fast_skips_count = fast_skips_count + 1 WHERE id = $1`, statusID)
+	case "not_interested", "show_fewer", "report":
+		_, _ = s.pool.Exec(ctx, `
+			INSERT INTO status_feedback (user_id, status_id, action, reason)
+			VALUES ($1, $2, $3, $4)
+			ON CONFLICT (user_id, status_id, action) DO NOTHING`, viewerID, statusID, action, reason)
+		if action == "report" {
+			_, _ = s.pool.Exec(ctx, `UPDATE statuses SET reports_count = reports_count + 1 WHERE id = $1`, statusID)
+		}
+	}
+
+	// Recompute quality_score & 5-stage distribution_stage cleanly in Postgres.
+	_, err := s.pool.Exec(ctx, `
+		UPDATE statuses
+		SET quality_score = (views_count * 1.0) + (rewatches_count * 3.0) + (reactions_count * 2.5)
+		                    + (comments_count * 4.0) + (shares_count * 5.0) + (profile_visits_count * 2.0)
+		                    - (fast_skips_count * 1.2) - (reports_count * 8.0),
+		    distribution_stage = CASE
+		        WHEN reports_count >= 5 THEN 'cooling'
+		        WHEN views_count >= 50 AND (reactions_count + comments_count + shares_count) >= 10 THEN 'cross_region'
+		        WHEN views_count >= 12 AND (reactions_count + comments_count + rewatches_count) >= 3 THEN 'region_topic'
+		        ELSE 'initial_test'
+		    END
+		WHERE id = $1`, statusID)
+	return err
+}
