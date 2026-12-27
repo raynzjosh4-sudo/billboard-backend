@@ -121,6 +121,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	}
 	createStatus := statuscreate.NewCreateStatusHandler(statusStore, deps.R2Presigner)
 	createStatusImageUpload := statusmedia.NewCreateStatusImageUploadHandler(deps.R2Presigner)
+	createStatusAudioUpload := statusmedia.NewCreateStatusAudioUploadHandler(deps.R2Presigner)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore)
 
@@ -154,6 +155,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Post("/me/link/phone/verify", linkIdentities.LinkPhoneWithOTP)
 			protected.Post("/statuses", createStatus.CreateStatus)
 			protected.Post("/statuses/upload-url/image", createStatusImageUpload.CreateStatusImageUploadURL)
+			protected.Post("/statuses/upload-url/audio", createStatusAudioUpload.CreateStatusAudioUploadURL)
 			protected.Get("/me/statuses", listStatuses.GetMyStatuses)
 			protected.Get("/users/{userID}/statuses", listStatuses.GetUserStatuses)
 			protected.Delete("/statuses/{statusID}", deleteStatus.DeleteStatus)

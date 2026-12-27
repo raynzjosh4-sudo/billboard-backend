@@ -51,3 +51,7 @@ api/internal/
 6. **Concurrency, Conflicts & Idempotency:** Handle unique constraint races (`409`), atomic refresh-token rotation (`UPDATE ... WHERE`), and safe retries.
 7. **Observability Without Secrets:** Attach request ID to every request/log; log method, path, status, latency, and request ID. Never print `.env` values, JWTs, refresh tokens, passwords, or OTP codes.
 8. **Health, Shutdown & Tests:** Provide `/health` (liveness) and `/ready` (DB ping), support graceful `SIGINT`/`SIGTERM` shutdown, and include unit tests covering happy path, `400`, `401`, and `409` cases.
+
+## Git Workflow (Always Commit Backend Changes)
+- **Always commit backend changes to git** (and push to `origin main` when appropriate so Render auto-deploys) after verifying `go vet`, `go test`, and `go build` pass.
+- Never stage or commit `.env` files, credentials, or secrets.

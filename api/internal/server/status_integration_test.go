@@ -146,4 +146,58 @@ func TestStatusCreateListIdempotencyAndDelete(t *testing.T) {
 	if photoRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 on photo status create, got %d: %s", photoRec.Code, photoRec.Body.String())
 	}
+
+	// Phase 3: Voice / audio status presigned upload URL validation & status create.
+	badAudioTypeReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/audio",
+		bytes.NewBufferString(`{"content_type":"application/exe","size_bytes":10000,"duration_ms":5000}`))
+	badAudioTypeReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	badAudioTypeRec := httptest.NewRecorder()
+	srv.ServeHTTP(badAudioTypeRec, badAudioTypeReq)
+	if badAudioTypeRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid audio content type, got %d: %s", badAudioTypeRec.Code, badAudioTypeRec.Body.String())
+	}
+
+	bigAudioReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/audio",
+		bytes.NewBufferString(`{"content_type":"audio/mp4","size_bytes":15000000,"duration_ms":5000}`))
+	bigAudioReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	bigAudioRec := httptest.NewRecorder()
+	srv.ServeHTTP(bigAudioRec, bigAudioReq)
+	if bigAudioRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for oversized audio, got %d: %s", bigAudioRec.Code, bigAudioRec.Body.String())
+	}
+
+	audioUploadReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/audio",
+		bytes.NewBufferString(`{"content_type":"audio/m4a","size_bytes":92000,"duration_ms":12000}`))
+	audioUploadReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	audioUploadRec := httptest.NewRecorder()
+	srv.ServeHTTP(audioUploadRec, audioUploadReq)
+	if audioUploadRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on status audio upload-url, got %d: %s", audioUploadRec.Code, audioUploadRec.Body.String())
+	}
+	var audioResp struct {
+		AudioID     string `json:"audio_id"`
+		ContentType string `json:"content_type"`
+		UploadURL   string `json:"upload_url"`
+		MediaURL    string `json:"media_url"`
+	}
+	_ = json.Unmarshal(audioUploadRec.Body.Bytes(), &audioResp)
+	if audioResp.AudioID == "" || audioResp.UploadURL == "" || audioResp.MediaURL == "" || audioResp.ContentType != "audio/mp4" {
+		t.Fatalf("unexpected audio upload-url response: %+v", audioResp)
+	}
+
+	voiceReq := httptest.NewRequest(http.MethodPost, "/v1/statuses",
+		bytes.NewBufferString(`{"kind":"voice","media_url":"`+audioResp.MediaURL+`","duration_ms":12000,"dominant_color":"#64236C","idempotency_key":"voice-1","meta_json":{"bg_color":"#64236C","title":"Voice status","waveform_peaks":[0.2,0.5,0.8,0.4]}}`))
+	voiceReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	voiceRec := httptest.NewRecorder()
+	srv.ServeHTTP(voiceRec, voiceReq)
+	if voiceRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on voice status create, got %d: %s", voiceRec.Code, voiceRec.Body.String())
+	}
+	var voiceCreated struct {
+		Status statusmodel.Status `json:"status"`
+	}
+	_ = json.Unmarshal(voiceRec.Body.Bytes(), &voiceCreated)
+	if voiceCreated.Status.Kind != statusmodel.KindVoice || voiceCreated.Status.DurationMs != 12000 {
+		t.Fatalf("unexpected created voice status: %+v", voiceCreated.Status)
+	}
 }
