@@ -17,6 +17,7 @@ import (
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/storage"
+	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
 )
 
@@ -36,6 +37,7 @@ func buildTestRouter(ping func(context.Context) error) http.Handler {
 		Config:         cfg,
 		Users:          profile.NewMemoryUserStore(),
 		Sessions:       session.NewMemorySessionStore(),
+		Statuses:       statusmodel.NewMemoryStatusStore(),
 		EmailOTPs:      emailauth.NewMemoryEmailOTPStore(),
 		PhoneOTPs:      phoneauth.NewMemoryPhoneOTPStore(),
 		Tokens:         session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL),

@@ -16,6 +16,11 @@ import (
 	"billboard-backent/api/internal/platform/middleware"
 	"billboard-backent/api/internal/platform/sms"
 	"billboard-backent/api/internal/platform/storage"
+	statuscreate "billboard-backent/api/internal/status/create"
+	statusdelete "billboard-backent/api/internal/status/delete"
+	statuslist "billboard-backent/api/internal/status/list"
+	statusmedia "billboard-backent/api/internal/status/media"
+	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/avatar"
 	"billboard-backent/api/internal/user/bio"
 	"billboard-backent/api/internal/user/country"
@@ -24,6 +29,7 @@ import (
 	"billboard-backent/api/internal/user/location"
 	"billboard-backent/api/internal/user/profile"
 	"billboard-backent/api/internal/user/username"
+
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 )
@@ -33,6 +39,7 @@ type RouterDependencies struct {
 	Logger         *slog.Logger
 	Users          profile.UserStore
 	Sessions       session.SessionStore
+	Statuses       statusmodel.StatusStore
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
 	Tokens         *session.JWTTokenManager
@@ -108,6 +115,14 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	updateAvatar := avatar.NewUpdateAvatarHandler(deps.Users, deps.R2Presigner)
 	createAvatarUpload := avatar.NewCreateAvatarUploadHandler(deps.R2Presigner)
 	linkIdentities := identities.NewLinkIdentitiesHandler(deps.Users, deps.GoogleVerifier, deps.EmailOTPs, deps.PhoneOTPs)
+	statusStore := deps.Statuses
+	if statusStore == nil {
+		statusStore = statusmodel.NewMemoryStatusStore()
+	}
+	createStatus := statuscreate.NewCreateStatusHandler(statusStore, deps.R2Presigner)
+	createStatusImageUpload := statusmedia.NewCreateStatusImageUploadHandler(deps.R2Presigner)
+	listStatuses := statuslist.NewListStatusesHandler(statusStore)
+	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore)
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Use(globalLimiter.LimitRequests)
@@ -137,6 +152,11 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Post("/me/link/google", linkIdentities.LinkGoogle)
 			protected.Post("/me/link/email/verify", linkIdentities.LinkEmailWithOTP)
 			protected.Post("/me/link/phone/verify", linkIdentities.LinkPhoneWithOTP)
+			protected.Post("/statuses", createStatus.CreateStatus)
+			protected.Post("/statuses/upload-url/image", createStatusImageUpload.CreateStatusImageUploadURL)
+			protected.Get("/me/statuses", listStatuses.GetMyStatuses)
+			protected.Get("/users/{userID}/statuses", listStatuses.GetUserStatuses)
+			protected.Delete("/statuses/{statusID}", deleteStatus.DeleteStatus)
 		})
 	})
 
