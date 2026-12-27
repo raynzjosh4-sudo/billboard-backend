@@ -2,6 +2,7 @@ package contacts
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 
@@ -62,12 +63,18 @@ func (h *ContactSyncHandler) SyncHashedContacts(w http.ResponseWriter, r *http.R
 
 	if len(validEntries) > 0 {
 		if err := h.socialStore.ReplaceContactHashes(r.Context(), ownerID, validEntries); err != nil {
-			httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not save contact hashes")
+			log.Printf("ERROR contact_sync_save_failed user=%s count=%d error=%v", ownerID, len(validEntries), err)
+			msg := "Could not save contact hashes"
+			if strings.Contains(err.Error(), "user_contact_hashes") && strings.Contains(err.Error(), "does not exist") {
+				msg = "Contact sync table missing — run migration 006 in Supabase"
+			}
+			httpkit.WriteError(w, http.StatusInternalServerError, "db_error", msg)
 			return
 		}
 	}
 	matches, err := h.socialStore.MatchContactUsers(r.Context(), ownerID, rawHashes)
 	if err != nil {
+		log.Printf("ERROR contact_sync_match_failed user=%s count=%d error=%v", ownerID, len(rawHashes), err)
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not match contacts")
 		return
 	}

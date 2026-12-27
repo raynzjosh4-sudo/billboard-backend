@@ -91,21 +91,22 @@ func (s *PostgresSocialStore) GetUserInterests(ctx context.Context, userID strin
 }
 
 func (s *PostgresSocialStore) ReplaceContactHashes(ctx context.Context, ownerID string, entries []ContactHashEntry) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
+	if len(entries) == 0 {
+		return nil
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	for _, entry := range entries {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO user_contact_hashes (owner_user_id, contact_hash, kind, updated_at)
-			VALUES ($1, $2, $3, NOW())
-			ON CONFLICT (owner_user_id, contact_hash) DO UPDATE SET updated_at = NOW()`,
-			ownerID, entry.Hash, entry.Kind); err != nil {
-			return err
-		}
+	hashes := make([]string, len(entries))
+	kinds := make([]string, len(entries))
+	for i, entry := range entries {
+		hashes[i] = entry.Hash
+		kinds[i] = entry.Kind
 	}
-	return tx.Commit(ctx)
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO user_contact_hashes (owner_user_id, contact_hash, kind, updated_at)
+		SELECT $1, h, k, NOW()
+		FROM unnest($2::text[], $3::text[]) AS t(h, k)
+		ON CONFLICT (owner_user_id, contact_hash) DO UPDATE SET updated_at = NOW()`,
+		ownerID, hashes, kinds)
+	return err
 }
 
 func (s *PostgresSocialStore) DeleteContactHashes(ctx context.Context, ownerID string) error {

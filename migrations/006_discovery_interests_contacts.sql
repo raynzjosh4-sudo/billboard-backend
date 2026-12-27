@@ -1,6 +1,8 @@
 -- Billboard Migration 006: Contact Sync (hashed), Discovery, Interests, Privacy Lists & Signals
 -- Standard PostgreSQL only — zero Supabase lock-in.
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- 1. Optional discovery columns on users (zero signup friction — updated lazily via API)
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS phone_hash    TEXT,
