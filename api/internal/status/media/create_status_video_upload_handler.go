@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	MaxStatusVideoBytes      = 25 * 1024 * 1024 // 25 MiB max after on-device compression
-	MaxStatusVideoDurationMs = 30_000           // 30 seconds max (MVP)
+	MaxStatusVideoBytes      = 25 * 1024 * 1024 // 25 MiB max after on-device 720p compression
+	MaxStatusVideoDurationMs = 90_000           // 90 seconds max (WhatsApp-style status cap)
 	MaxStatusThumbBytes      = 512 * 1024       // 512 KiB max for poster frame thumb.webp
 )
 
@@ -65,7 +65,7 @@ func (h *CreateStatusVideoUploadHandler) CreateStatusVideoUploadURL(w http.Respo
 	}
 	if req.DurationMs < 0 || req.DurationMs > MaxStatusVideoDurationMs {
 		httpkit.WriteError(w, http.StatusBadRequest, "invalid_duration",
-			"Video status duration must be 30 seconds or less")
+			"Video status duration must be 90 seconds or less")
 		return
 	}
 	if req.Width < 0 || req.Height < 0 {

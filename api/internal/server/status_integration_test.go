@@ -204,12 +204,12 @@ func TestStatusCreateListIdempotencyAndDelete(t *testing.T) {
 
 	// Phase 4: Adaptive HLS video upload URL validation, create, and HMAC ready callback.
 	badVidReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/video",
-		bytes.NewBufferString(`{"content_type":"video/mp4","size_bytes":200000,"duration_ms":45000}`))
+		bytes.NewBufferString(`{"content_type":"video/mp4","size_bytes":200000,"duration_ms":120000}`))
 	badVidReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
 	badVidRec := httptest.NewRecorder()
 	srv.ServeHTTP(badVidRec, badVidReq)
 	if badVidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for >30s video, got %d: %s", badVidRec.Code, badVidRec.Body.String())
+		t.Fatalf("expected 400 for >90s video, got %d: %s", badVidRec.Code, badVidRec.Body.String())
 	}
 
 	vidUploadReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/video",
