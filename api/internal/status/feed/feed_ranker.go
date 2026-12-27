@@ -27,11 +27,9 @@ func computeReasonLabel(
 	case viewerCountry != "" && authorCountry == viewerCountry && authorLoc != "":
 		return "Popular in " + authorLoc
 	case viewerCountry != "" && authorCountry == viewerCountry:
-		return "Popular in your region"
-	case item.DistributionStage == "initial_test":
-		return "New creator test"
+		return "Nearby"
 	default:
-		return "Discover"
+		return ""
 	}
 }
 

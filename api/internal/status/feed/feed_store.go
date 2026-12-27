@@ -14,6 +14,7 @@ type FeedAuthorGroup struct {
 	AuthorID       string           `json:"author_id"`
 	Username       string           `json:"username"`
 	DisplayName    string           `json:"display_name"`
+	Bio            string           `json:"bio"`
 	AvatarURL      string           `json:"avatar_url"`
 	CountryCode    string           `json:"country_code"`
 	LocationLabel  string           `json:"location_label"`
@@ -85,7 +86,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		       st.status_state, st.views_count, st.reactions_count, st.comments_count,
 		       st.created_at, st.expires_at,
 		       COALESCE(st.topic, ''), COALESCE(st.language_code, 'en'), COALESCE(st.distribution_stage, 'initial_test'),
-		       u.username, u.display_name, u.avatar_url, u.country_code, u.location_label, u.is_public,
+		       u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url, u.country_code, u.location_label, u.is_public,
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
 		       EXISTS(SELECT 1 FROM user_contact_hashes ch
 		               WHERE ch.owner_user_id = $1
@@ -133,7 +134,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 	order := make([]string, 0)
 	for rows.Next() {
 		var item FeedStatusItem
-		var authorUsername, authorDisplay, authorAvatar, authorCountry, authorLoc string
+		var authorUsername, authorDisplay, authorBio, authorAvatar, authorCountry, authorLoc string
 		var authorPublic, isFollowing, fromContacts bool
 		var mutualCount int
 		if err := rows.Scan(
@@ -143,7 +144,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 			&item.StatusState, &item.ViewsCount, &item.ReactionsCount, &item.CommentsCount,
 			&item.CreatedAt, &item.ExpiresAt,
 			&item.Topic, &item.LanguageCode, &item.DistributionStage,
-			&authorUsername, &authorDisplay, &authorAvatar, &authorCountry, &authorLoc, &authorPublic,
+			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic,
 			&isFollowing, &fromContacts, &mutualCount, &item.ViewedByMe,
 		); err != nil {
 			return nil, err
@@ -170,6 +171,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 				AuthorID:      item.UserID,
 				Username:      authorUsername,
 				DisplayName:   authorDisplay,
+				Bio:           authorBio,
 				AvatarURL:     authorAvatar,
 				CountryCode:   authorCountry,
 				LocationLabel: authorLoc,
