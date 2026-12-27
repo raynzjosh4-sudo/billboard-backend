@@ -12,11 +12,12 @@ import (
 )
 
 type DeleteStatusHandler struct {
-	statuses statusmodel.StatusStore
+	statuses        statusmodel.StatusStore
+	onStatusDeleted func(statusID string)
 }
 
-func NewDeleteStatusHandler(statuses statusmodel.StatusStore) *DeleteStatusHandler {
-	return &DeleteStatusHandler{statuses: statuses}
+func NewDeleteStatusHandler(statuses statusmodel.StatusStore, onStatusDeleted func(statusID string)) *DeleteStatusHandler {
+	return &DeleteStatusHandler{statuses: statuses, onStatusDeleted: onStatusDeleted}
 }
 
 func (h *DeleteStatusHandler) DeleteStatus(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +38,9 @@ func (h *DeleteStatusHandler) DeleteStatus(w http.ResponseWriter, r *http.Reques
 		}
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not delete status")
 		return
+	}
+	if h.onStatusDeleted != nil {
+		h.onStatusDeleted(deleted.ID)
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"deleted": true,

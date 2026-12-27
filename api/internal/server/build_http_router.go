@@ -10,6 +10,7 @@ import (
 	"billboard-backent/api/internal/auth/google"
 	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/bells"
 	"billboard-backent/api/internal/platform/config"
 	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
@@ -131,8 +132,12 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	createStatusVideoUpload := statusmedia.NewCreateStatusVideoUploadHandler(deps.R2Presigner)
 	createStatusAudioUpload := statusmedia.NewCreateStatusAudioUploadHandler(deps.R2Presigner)
 	markStatusReady := statusprocessing.NewMarkStatusReadyHandler(statusStore, deps.Config.VideoWorkerSecret)
+	erlangBells := bells.NewErlangBellClient(deps.Config.ErlangRealtimeURL, deps.Config.InternalSecret)
+	createBell := bells.NewCreateBellHandler(deps.Users, erlangBells)
+	listBells := bells.NewListBellsHandler(erlangBells)
+	respondBell := bells.NewRespondBellHandler(deps.Users, erlangBells)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
-	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore)
+	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
 
 	r.Post("/internal/statuses/{statusID}/ready", markStatusReady.MarkStatusHLSReady)
 
@@ -171,6 +176,11 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Get("/me/statuses", listStatuses.GetMyStatuses)
 			protected.Get("/users/{userID}/statuses", listStatuses.GetUserStatuses)
 			protected.Delete("/statuses/{statusID}", deleteStatus.DeleteStatus)
+			protected.Post("/bells", createBell.CreateBell)
+			protected.Get("/me/bells", listBells.GetMyBells)
+			protected.Get("/me/bells/unread-count", listBells.GetMyUnreadCount)
+			protected.Post("/bells/{bellID}/accept", respondBell.AcceptBell)
+			protected.Post("/bells/{bellID}/reply", respondBell.ReplyBell)
 		})
 	})
 
