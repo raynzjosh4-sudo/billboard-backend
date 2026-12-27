@@ -21,6 +21,9 @@ type Config struct {
 	AccessTokenTTL       time.Duration
 	RefreshTokenTTL      time.Duration
 	InternalSecret       string
+	PublicAPIBaseURL     string
+	VideoWorkerURL       string
+	VideoWorkerSecret    string
 	ErlangRealtimeURL    string
 	R2AccountID          string
 	R2AccessKeyID        string
@@ -61,6 +64,9 @@ func LoadEnvConfig() (Config, error) {
 		AccessTokenTTL:      time.Duration(readEnvInt("ACCESS_TOKEN_TTL_MINUTES", 60)) * time.Minute,
 		RefreshTokenTTL:     time.Duration(readEnvInt("REFRESH_TOKEN_TTL_DAYS", 30)) * 24 * time.Hour,
 		InternalSecret:      readEnvString("INTERNAL_SECRET", "dev-internal-secret"),
+		PublicAPIBaseURL:    strings.TrimRight(readEnvString("PUBLIC_API_BASE_URL", ""), "/"),
+		VideoWorkerURL:      strings.TrimRight(readEnvString("VIDEO_WORKER_URL", ""), "/"),
+		VideoWorkerSecret:   readEnvString("VIDEO_WORKER_SECRET", readEnvString("INTERNAL_SECRET", "dev-internal-secret")),
 		ErlangRealtimeURL:   readEnvString("ERLANG_REALTIME_URL", "http://localhost:8081"),
 		R2AccountID:         readEnvString("R2_ACCOUNT_ID", ""),
 		R2AccessKeyID:       readEnvString("R2_ACCESS_KEY_ID", ""),
@@ -105,6 +111,10 @@ func (c Config) HasResendEmail() bool {
 
 func (c Config) HasAfricasTalkingSMS() bool {
 	return c.ATAPIKey != "" && c.ATUsername != ""
+}
+
+func (c Config) HasVideoWorker() bool {
+	return c.VideoWorkerURL != "" && c.VideoWorkerSecret != ""
 }
 
 func validateConfig(cfg Config) error {

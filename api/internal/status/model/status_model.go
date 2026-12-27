@@ -81,5 +81,6 @@ type StatusStore interface {
 	CreateStatus(ctx context.Context, input CreateStatusInput) (created Status, wasDuplicate bool, err error)
 	ListActiveStatusesByUser(ctx context.Context, userID string, includeProcessing bool, limit int) ([]Status, error)
 	GetStatusByID(ctx context.Context, statusID string) (Status, error)
+	MarkStatusHLSReady(ctx context.Context, statusID, hlsURL, thumbURL, processingState string) (Status, error)
 	DeleteStatusOwned(ctx context.Context, statusID, ownerID string) (Status, error)
 }

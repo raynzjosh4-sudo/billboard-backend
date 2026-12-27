@@ -9,15 +9,21 @@ import (
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/platform/storage"
 	statusmodel "billboard-backent/api/internal/status/model"
+	statusprocessing "billboard-backent/api/internal/status/processing"
 )
 
 type CreateStatusHandler struct {
-	statuses statusmodel.StatusStore
-	r2       *storage.R2Presigner
+	statuses   statusmodel.StatusStore
+	r2         *storage.R2Presigner
+	dispatcher *statusprocessing.VideoTranscodeDispatcher
 }
 
-func NewCreateStatusHandler(statuses statusmodel.StatusStore, r2 *storage.R2Presigner) *CreateStatusHandler {
-	return &CreateStatusHandler{statuses: statuses, r2: r2}
+func NewCreateStatusHandler(
+	statuses statusmodel.StatusStore,
+	r2 *storage.R2Presigner,
+	dispatcher *statusprocessing.VideoTranscodeDispatcher,
+) *CreateStatusHandler {
+	return &CreateStatusHandler{statuses: statuses, r2: r2, dispatcher: dispatcher}
 }
 
 func (h *CreateStatusHandler) CreateStatus(w http.ResponseWriter, r *http.Request) {
@@ -45,8 +51,14 @@ func (h *CreateStatusHandler) CreateStatus(w http.ResponseWriter, r *http.Reques
 	}
 
 	procState := statusmodel.ProcessingReady
-	if req.Kind == statusmodel.KindVideo && req.MediaURL == "" {
-		procState = statusmodel.ProcessingUploading
+	shouldDispatchVideo := false
+	if req.Kind == statusmodel.KindVideo {
+		if req.MediaURL == "" {
+			procState = statusmodel.ProcessingUploading
+		} else if h.dispatcher != nil && h.dispatcher.IsEnabled() {
+			procState = statusmodel.ProcessingTranscode
+			shouldDispatchVideo = true
+		}
 	}
 
 	created, wasDuplicate, err := h.statuses.CreateStatus(r.Context(), statusmodel.CreateStatusInput{
@@ -71,6 +83,12 @@ func (h *CreateStatusHandler) CreateStatus(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not create status")
 		return
+	}
+
+	if shouldDispatchVideo && !wasDuplicate && h.r2 != nil {
+		sourceKey := h.r2.ExtractObjectKey(req.MediaURL)
+		thumbKey := h.r2.ExtractObjectKey(req.ThumbURL)
+		h.dispatcher.DispatchAsync(created.ID, userID, sourceKey, thumbKey)
 	}
 
 	statusCode := http.StatusCreated

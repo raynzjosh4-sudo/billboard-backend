@@ -133,6 +133,26 @@ func (s *PostgresStatusStore) GetStatusByID(ctx context.Context, statusID string
 	return st, err
 }
 
+func (s *PostgresStatusStore) MarkStatusHLSReady(
+	ctx context.Context,
+	statusID, hlsURL, thumbURL, processingState string,
+) (Status, error) {
+	row := s.pool.QueryRow(ctx, `
+		UPDATE statuses
+		SET hls_url = CASE WHEN $2 <> '' THEN $2 ELSE hls_url END,
+		    thumb_url = CASE WHEN $3 <> '' THEN $3 ELSE thumb_url END,
+		    processing_state = CASE WHEN $4 <> '' THEN $4 ELSE processing_state END
+		WHERE id = $1 AND status_state = 'active'
+		RETURNING `+statusColumns,
+		statusID, hlsURL, thumbURL, processingState,
+	)
+	st, err := scanStatus(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Status{}, db.ErrNotFound
+	}
+	return st, err
+}
+
 func (s *PostgresStatusStore) DeleteStatusOwned(ctx context.Context, statusID, ownerID string) (Status, error) {
 	row := s.pool.QueryRow(ctx, `
 		UPDATE statuses

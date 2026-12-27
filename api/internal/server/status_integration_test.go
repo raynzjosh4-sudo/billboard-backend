@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	statusmodel "billboard-backent/api/internal/status/model"
+	statusprocessing "billboard-backent/api/internal/status/processing"
 )
 
 func TestStatusCreateListIdempotencyAndDelete(t *testing.T) {
@@ -199,5 +200,78 @@ func TestStatusCreateListIdempotencyAndDelete(t *testing.T) {
 	_ = json.Unmarshal(voiceRec.Body.Bytes(), &voiceCreated)
 	if voiceCreated.Status.Kind != statusmodel.KindVoice || voiceCreated.Status.DurationMs != 12000 {
 		t.Fatalf("unexpected created voice status: %+v", voiceCreated.Status)
+	}
+
+	// Phase 4: Adaptive HLS video upload URL validation, create, and HMAC ready callback.
+	badVidReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/video",
+		bytes.NewBufferString(`{"content_type":"video/mp4","size_bytes":200000,"duration_ms":45000}`))
+	badVidReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	badVidRec := httptest.NewRecorder()
+	srv.ServeHTTP(badVidRec, badVidReq)
+	if badVidRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for >30s video, got %d: %s", badVidRec.Code, badVidRec.Body.String())
+	}
+
+	vidUploadReq := httptest.NewRequest(http.MethodPost, "/v1/statuses/upload-url/video",
+		bytes.NewBufferString(`{"content_type":"video/mp4","size_bytes":4200000,"thumb_bytes":42000,"duration_ms":14000,"width":720,"height":1280}`))
+	vidUploadReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	vidUploadRec := httptest.NewRecorder()
+	srv.ServeHTTP(vidUploadRec, vidUploadReq)
+	if vidUploadRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on video upload-url, got %d: %s", vidUploadRec.Code, vidUploadRec.Body.String())
+	}
+	var vidResp struct {
+		VideoID        string `json:"video_id"`
+		UploadURL      string `json:"upload_url"`
+		MediaURL       string `json:"media_url"`
+		ThumbUploadURL string `json:"thumb_upload_url"`
+		ThumbURL       string `json:"thumb_url"`
+	}
+	_ = json.Unmarshal(vidUploadRec.Body.Bytes(), &vidResp)
+	if vidResp.VideoID == "" || vidResp.UploadURL == "" || vidResp.ThumbUploadURL == "" {
+		t.Fatalf("missing video signed upload URLs: %+v", vidResp)
+	}
+
+	videoCreateReq := httptest.NewRequest(http.MethodPost, "/v1/statuses",
+		bytes.NewBufferString(`{"kind":"video","caption":"Kampala skyline","media_url":"`+vidResp.MediaURL+`","thumb_url":"`+vidResp.ThumbURL+`","media_width":720,"media_height":1280,"duration_ms":14000,"idempotency_key":"video-1"}`))
+	videoCreateReq.Header.Set("Authorization", "Bearer "+alice.Tokens.AccessToken)
+	videoCreateRec := httptest.NewRecorder()
+	srv.ServeHTTP(videoCreateRec, videoCreateReq)
+	if videoCreateRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on video status create, got %d: %s", videoCreateRec.Code, videoCreateRec.Body.String())
+	}
+	var videoCreated struct {
+		Status statusmodel.Status `json:"status"`
+	}
+	_ = json.Unmarshal(videoCreateRec.Body.Bytes(), &videoCreated)
+	if videoCreated.Status.Kind != statusmodel.KindVideo || videoCreated.Status.ProcessingState != statusmodel.ProcessingReady {
+		t.Fatalf("expected Day-1 dev fallback video to be immediately ready, got %+v", videoCreated.Status)
+	}
+
+	// Unsigned HMAC callback rejected with 401.
+	cbPayload := []byte(`{"hls_url":"https://media.billboard.alphacloudes.com/statuses/demo/hls/master.m3u8","processing_state":"ready"}`)
+	badCbReq := httptest.NewRequest(http.MethodPost, "/internal/statuses/"+videoCreated.Status.ID+"/ready", bytes.NewReader(cbPayload))
+	badCbReq.Header.Set("X-Billboard-Signature", "deadbeef")
+	badCbRec := httptest.NewRecorder()
+	srv.ServeHTTP(badCbRec, badCbReq)
+	if badCbRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for bad HMAC signature, got %d", badCbRec.Code)
+	}
+
+	// Valid HMAC callback updates hls_url.
+	goodSig := statusprocessing.ComputeHMACSignature("test-internal-secret-32-characters-min", cbPayload)
+	goodCbReq := httptest.NewRequest(http.MethodPost, "/internal/statuses/"+videoCreated.Status.ID+"/ready", bytes.NewReader(cbPayload))
+	goodCbReq.Header.Set("X-Billboard-Signature", goodSig)
+	goodCbRec := httptest.NewRecorder()
+	srv.ServeHTTP(goodCbRec, goodCbReq)
+	if goodCbRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on signed HLS ready callback, got %d: %s", goodCbRec.Code, goodCbRec.Body.String())
+	}
+	var updatedResp struct {
+		Status statusmodel.Status `json:"status"`
+	}
+	_ = json.Unmarshal(goodCbRec.Body.Bytes(), &updatedResp)
+	if updatedResp.Status.HLSURL != "https://media.billboard.alphacloudes.com/statuses/demo/hls/master.m3u8" {
+		t.Fatalf("expected updated hls_url, got %+v", updatedResp.Status)
 	}
 }

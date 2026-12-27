@@ -123,6 +123,27 @@ func (s *MemoryStatusStore) GetStatusByID(_ context.Context, statusID string) (S
 	return st, nil
 }
 
+func (s *MemoryStatusStore) MarkStatusHLSReady(_ context.Context, statusID, hlsURL, thumbURL, processingState string) (Status, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	st, ok := s.statuses[statusID]
+	if !ok || st.StatusState != StateActive {
+		return Status{}, db.ErrNotFound
+	}
+	if hlsURL != "" {
+		st.HLSURL = hlsURL
+	}
+	if thumbURL != "" {
+		st.ThumbURL = thumbURL
+	}
+	if processingState != "" {
+		st.ProcessingState = processingState
+	}
+	s.statuses[statusID] = st
+	return st, nil
+}
+
 func (s *MemoryStatusStore) DeleteStatusOwned(_ context.Context, statusID, ownerID string) (Status, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

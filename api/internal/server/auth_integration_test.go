@@ -27,6 +27,7 @@ func buildTestRouter(ping func(context.Context) error) http.Handler {
 		DevMemoryDB:         true,
 		DevAllowMockGoogle:  true,
 		JWTSecret:           "unit-test-secret-key-at-least-32-chars",
+		VideoWorkerSecret:   "test-internal-secret-32-characters-min",
 		AccessTokenTTL:      15 * time.Minute,
 		RefreshTokenTTL:     24 * time.Hour,
 		RequestTimeout:      10 * time.Second,

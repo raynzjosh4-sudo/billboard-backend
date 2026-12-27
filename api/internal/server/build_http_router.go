@@ -21,6 +21,7 @@ import (
 	statuslist "billboard-backent/api/internal/status/list"
 	statusmedia "billboard-backent/api/internal/status/media"
 	statusmodel "billboard-backent/api/internal/status/model"
+	statusprocessing "billboard-backent/api/internal/status/processing"
 	"billboard-backent/api/internal/user/avatar"
 	"billboard-backent/api/internal/user/bio"
 	"billboard-backent/api/internal/user/country"
@@ -119,11 +120,21 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	if statusStore == nil {
 		statusStore = statusmodel.NewMemoryStatusStore()
 	}
-	createStatus := statuscreate.NewCreateStatusHandler(statusStore, deps.R2Presigner)
+	videoDispatcher := statusprocessing.NewVideoTranscodeDispatcher(
+		deps.Config.VideoWorkerURL,
+		deps.Config.VideoWorkerSecret,
+		deps.Config.PublicAPIBaseURL,
+		deps.Logger,
+	)
+	createStatus := statuscreate.NewCreateStatusHandler(statusStore, deps.R2Presigner, videoDispatcher)
 	createStatusImageUpload := statusmedia.NewCreateStatusImageUploadHandler(deps.R2Presigner)
+	createStatusVideoUpload := statusmedia.NewCreateStatusVideoUploadHandler(deps.R2Presigner)
 	createStatusAudioUpload := statusmedia.NewCreateStatusAudioUploadHandler(deps.R2Presigner)
+	markStatusReady := statusprocessing.NewMarkStatusReadyHandler(statusStore, deps.Config.VideoWorkerSecret)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore)
+
+	r.Post("/internal/statuses/{statusID}/ready", markStatusReady.MarkStatusHLSReady)
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Use(globalLimiter.LimitRequests)
@@ -155,6 +166,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Post("/me/link/phone/verify", linkIdentities.LinkPhoneWithOTP)
 			protected.Post("/statuses", createStatus.CreateStatus)
 			protected.Post("/statuses/upload-url/image", createStatusImageUpload.CreateStatusImageUploadURL)
+			protected.Post("/statuses/upload-url/video", createStatusVideoUpload.CreateStatusVideoUploadURL)
 			protected.Post("/statuses/upload-url/audio", createStatusAudioUpload.CreateStatusAudioUploadURL)
 			protected.Get("/me/statuses", listStatuses.GetMyStatuses)
 			protected.Get("/users/{userID}/statuses", listStatuses.GetUserStatuses)
