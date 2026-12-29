@@ -14,6 +14,11 @@ import (
 type DeleteStatusHandler struct {
 	statuses        statusmodel.StatusStore
 	onStatusDeleted func(statusID string)
+	onOwnerCountDec func(userID string)
+}
+
+func (h *DeleteStatusHandler) SetOnOwnerCountDec(fn func(userID string)) {
+	h.onOwnerCountDec = fn
 }
 
 func NewDeleteStatusHandler(statuses statusmodel.StatusStore, onStatusDeleted func(statusID string)) *DeleteStatusHandler {
@@ -41,6 +46,9 @@ func (h *DeleteStatusHandler) DeleteStatus(w http.ResponseWriter, r *http.Reques
 	}
 	if h.onStatusDeleted != nil {
 		h.onStatusDeleted(deleted.ID)
+	}
+	if h.onOwnerCountDec != nil {
+		h.onOwnerCountDec(userID)
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"deleted": true,

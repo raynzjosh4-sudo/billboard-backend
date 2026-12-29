@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"billboard-backent/api/internal/platform/counters"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -35,6 +36,7 @@ type PublicProfile struct {
 	IsPublic       bool   `json:"is_public"`
 	IsFollowing    bool   `json:"is_following"`
 	FollowersCount int    `json:"followers_count"`
+	FollowingCount int    `json:"following_count"`
 	ActiveStatuses int    `json:"active_statuses"`
 }
 
@@ -190,9 +192,14 @@ func (s *MemorySocialStore) GetPublicProfile(_ context.Context, _, targetID stri
 
 // PostgresSocialStore implements SocialStore against Supabase / standalone PostgreSQL.
 type PostgresSocialStore struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	flusher *counters.CounterFlusher
 }
 
 func NewPostgresSocialStore(pool *pgxpool.Pool) *PostgresSocialStore {
 	return &PostgresSocialStore{pool: pool}
+}
+
+func (s *PostgresSocialStore) SetCounterFlusher(flusher *counters.CounterFlusher) {
+	s.flusher = flusher
 }

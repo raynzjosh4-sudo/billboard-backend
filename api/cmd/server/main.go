@@ -9,6 +9,7 @@ import (
 	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/counters"
 	"billboard-backent/api/internal/platform/db"
 	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/logger"
@@ -38,6 +39,7 @@ func main() {
 		feedStore    statusfeed.FeedStore
 		otpStore     emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
+		flusher      *counters.CounterFlusher
 		pingDB       func(ctx context.Context) error
 		closeDB      func()
 	)
@@ -48,11 +50,17 @@ func main() {
 			log.Error("database_connect_failed", "error", err.Error())
 			os.Exit(1)
 		}
+		pgSocial := social.NewPostgresSocialStore(pool)
+		pgFeed := statusfeed.NewPostgresFeedStore(pool)
+		flusher = counters.NewCounterFlusher(counters.NewPostgresCounterWriter(pool), log, counters.DefaultFlushInterval)
+		pgSocial.SetCounterFlusher(flusher)
+		pgFeed.SetCounterFlusher(flusher)
+
 		userStore = profile.NewPostgresUserStore(pool)
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = statusmodel.NewPostgresStatusStore(pool)
-		socialStore = social.NewPostgresSocialStore(pool)
-		feedStore = statusfeed.NewPostgresFeedStore(pool)
+		socialStore = pgSocial
+		feedStore = pgFeed
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -119,10 +127,15 @@ func main() {
 		EmailSender:    emailSender,
 		SMSSender:      smsSender,
 		R2Presigner:    r2Presigner,
+		CounterFlusher: flusher,
 		PingDatabase:   pingDB,
 	})
 
-	if err := server.RunWithGracefulShutdown(":"+cfg.Port, router, log); err != nil {
+	err = server.RunWithGracefulShutdown(":"+cfg.Port, router, log)
+	if flusher != nil {
+		flusher.Close()
+	}
+	if err != nil {
 		log.Error("server_failed", "error", err.Error())
 		os.Exit(1)
 	}

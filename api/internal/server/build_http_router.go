@@ -13,6 +13,7 @@ import (
 	"billboard-backent/api/internal/bells"
 	"billboard-backent/api/internal/contacts"
 	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/counters"
 	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/platform/middleware"
@@ -54,6 +55,7 @@ type RouterDependencies struct {
 	EmailSender    platformemail.EmailSender
 	SMSSender      sms.SMSSender
 	R2Presigner    *storage.R2Presigner
+	CounterFlusher *counters.CounterFlusher
 	PingDatabase   func(ctx context.Context) error
 }
 
@@ -154,6 +156,17 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	statusFeed := statusfeed.NewStatusFeedHandler(feedStore, socialStore, deps.Users)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
+	if deps.CounterFlusher != nil {
+		createStatus.SetOnStatusCreated(func(uid string) {
+			deps.CounterFlusher.AddUserActiveStatuses(uid, 1)
+		})
+		deleteStatus.SetOnOwnerCountDec(func(uid string) {
+			deps.CounterFlusher.AddUserActiveStatuses(uid, -1)
+		})
+		createBell.SetOnStatusReply(func(sid string) {
+			deps.CounterFlusher.AddStatusDelta(sid, counters.StatusDelta{Replies: 1})
+		})
+	}
 
 	r.Post("/internal/statuses/{statusID}/ready", markStatusReady.MarkStatusHLSReady)
 

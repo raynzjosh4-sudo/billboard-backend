@@ -10,8 +10,13 @@ import (
 )
 
 type CreateBellHandler struct {
-	users  profile.UserStore
-	erlang *ErlangBellClient
+	users         profile.UserStore
+	erlang        *ErlangBellClient
+	onStatusReply func(statusID string)
+}
+
+func (h *CreateBellHandler) SetOnStatusReply(fn func(statusID string)) {
+	h.onStatusReply = fn
 }
 
 func NewCreateBellHandler(users profile.UserStore, erlang *ErlangBellClient) *CreateBellHandler {
@@ -74,6 +79,9 @@ func (h *CreateBellHandler) CreateBell(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeRealtimeError(w, err)
 		return
+	}
+	if req.Kind == "status_reply" && req.LinkedStatusID != "" && h.onStatusReply != nil {
+		h.onStatusReply(req.LinkedStatusID)
 	}
 	httpkit.WriteJSON(w, http.StatusCreated, map[string]any{"bell": created})
 }

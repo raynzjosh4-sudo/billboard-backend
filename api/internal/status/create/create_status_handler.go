@@ -13,9 +13,14 @@ import (
 )
 
 type CreateStatusHandler struct {
-	statuses   statusmodel.StatusStore
-	r2         *storage.R2Presigner
-	dispatcher *statusprocessing.VideoTranscodeDispatcher
+	statuses        statusmodel.StatusStore
+	r2              *storage.R2Presigner
+	dispatcher      *statusprocessing.VideoTranscodeDispatcher
+	onStatusCreated func(userID string)
+}
+
+func (h *CreateStatusHandler) SetOnStatusCreated(fn func(userID string)) {
+	h.onStatusCreated = fn
 }
 
 func NewCreateStatusHandler(
@@ -89,6 +94,9 @@ func (h *CreateStatusHandler) CreateStatus(w http.ResponseWriter, r *http.Reques
 		sourceKey := h.r2.ExtractObjectKey(req.MediaURL)
 		thumbKey := h.r2.ExtractObjectKey(req.ThumbURL)
 		h.dispatcher.DispatchAsync(created.ID, userID, sourceKey, thumbKey)
+	}
+	if !wasDuplicate && h.onStatusCreated != nil {
+		h.onStatusCreated(userID)
 	}
 
 	statusCode := http.StatusCreated

@@ -18,7 +18,18 @@ func NewPostgresStatusStore(pool *pgxpool.Pool) *PostgresStatusStore {
 	return &PostgresStatusStore{pool: pool}
 }
 
-const statusColumns = `
+const statusSelectColumns = `
+	st.id, st.user_id, st.kind, st.caption, st.media_url, st.thumb_url, st.hls_url, st.processing_state,
+	st.dominant_color, st.media_width, st.media_height, st.duration_ms, st.audience, st.poll_scope,
+	st.location_label, st.meta_json, st.media_items_json, COALESCE(st.idempotency_key, ''),
+	st.status_state,
+	COALESCE(sc.views_count, st.views_count, 0),
+	COALESCE(sc.reactions_count, st.reactions_count, 0),
+	COALESCE(sc.comments_count, st.comments_count, 0),
+	st.created_at, st.expires_at
+`
+
+const statusReturningColumns = `
 	id, user_id, kind, caption, media_url, thumb_url, hls_url, processing_state,
 	dominant_color, media_width, media_height, duration_ms, audience, poll_scope,
 	location_label, meta_json, media_items_json, COALESCE(idempotency_key, ''),
@@ -59,7 +70,7 @@ func (s *PostgresStatusStore) CreateStatus(ctx context.Context, in CreateStatusI
 			dominant_color, media_width, media_height, duration_ms, audience, poll_scope,
 			location_label, meta_json, media_items_json, idempotency_key, expires_at
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-		RETURNING `+statusColumns,
+		RETURNING `+statusReturningColumns,
 		in.UserID, in.Kind, in.Caption, in.MediaURL, in.ThumbURL, in.HLSURL, procState,
 		in.DominantColor, in.MediaWidth, in.MediaHeight, in.DurationMs, in.Audience, in.PollScope,
 		in.LocationLabel, meta, items, idemArg, in.ExpiresAt,
@@ -73,9 +84,10 @@ func (s *PostgresStatusStore) CreateStatus(ctx context.Context, in CreateStatusI
 
 func (s *PostgresStatusStore) findByIdempotencyKey(ctx context.Context, userID, key string) (Status, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT `+statusColumns+`
-		FROM statuses
-		WHERE user_id = $1 AND idempotency_key = $2 AND status_state = 'active'
+		SELECT `+statusSelectColumns+`
+		FROM statuses st
+		LEFT JOIN status_counters sc ON sc.status_id = st.id
+		WHERE st.user_id = $1 AND st.idempotency_key = $2 AND st.status_state = 'active'
 		LIMIT 1`, userID, key)
 	st, err := scanStatus(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -94,15 +106,16 @@ func (s *PostgresStatusStore) ListActiveStatusesByUser(
 		limit = 50
 	}
 	query := `
-		SELECT ` + statusColumns + `
-		FROM statuses
-		WHERE user_id = $1
-		  AND status_state = 'active'
-		  AND expires_at > NOW()`
+		SELECT ` + statusSelectColumns + `
+		FROM statuses st
+		LEFT JOIN status_counters sc ON sc.status_id = st.id
+		WHERE st.user_id = $1
+		  AND st.status_state = 'active'
+		  AND st.expires_at > NOW()`
 	if !includeProcessing {
-		query += ` AND processing_state = 'ready'`
+		query += ` AND st.processing_state = 'ready'`
 	}
-	query += ` ORDER BY created_at DESC LIMIT $2`
+	query += ` ORDER BY st.created_at DESC LIMIT $2`
 
 	rows, err := s.pool.Query(ctx, query, userID, limit)
 	if err != nil {
@@ -123,9 +136,10 @@ func (s *PostgresStatusStore) ListActiveStatusesByUser(
 
 func (s *PostgresStatusStore) GetStatusByID(ctx context.Context, statusID string) (Status, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT `+statusColumns+`
-		FROM statuses
-		WHERE id = $1 AND status_state = 'active'`, statusID)
+		SELECT `+statusSelectColumns+`
+		FROM statuses st
+		LEFT JOIN status_counters sc ON sc.status_id = st.id
+		WHERE st.id = $1 AND st.status_state = 'active'`, statusID)
 	st, err := scanStatus(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, db.ErrNotFound
@@ -143,7 +157,7 @@ func (s *PostgresStatusStore) MarkStatusHLSReady(
 		    thumb_url = CASE WHEN $3 <> '' THEN $3 ELSE thumb_url END,
 		    processing_state = CASE WHEN $4 <> '' THEN $4 ELSE processing_state END
 		WHERE id = $1 AND status_state = 'active'
-		RETURNING `+statusColumns,
+		RETURNING `+statusReturningColumns,
 		statusID, hlsURL, thumbURL, processingState,
 	)
 	st, err := scanStatus(row)
@@ -158,7 +172,7 @@ func (s *PostgresStatusStore) DeleteStatusOwned(ctx context.Context, statusID, o
 		UPDATE statuses
 		SET status_state = 'deleted'
 		WHERE id = $1 AND user_id = $2 AND status_state = 'active'
-		RETURNING `+statusColumns, statusID, ownerID)
+		RETURNING `+statusReturningColumns, statusID, ownerID)
 	st, err := scanStatus(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, db.ErrNotFound

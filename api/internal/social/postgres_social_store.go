@@ -7,15 +7,23 @@ import (
 )
 
 func (s *PostgresSocialStore) FollowUser(ctx context.Context, followerID, followeeID string) error {
-	_, err := s.pool.Exec(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO follows (follower_id, followee_id)
 		VALUES ($1, $2)
 		ON CONFLICT (follower_id, followee_id) DO NOTHING`, followerID, followeeID)
+	if err == nil && tag.RowsAffected() > 0 && s.flusher != nil {
+		s.flusher.AddUserFollowers(followeeID, 1)
+		s.flusher.AddUserFollowing(followerID, 1)
+	}
 	return err
 }
 
 func (s *PostgresSocialStore) UnfollowUser(ctx context.Context, followerID, followeeID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2`, followerID, followeeID)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2`, followerID, followeeID)
+	if err == nil && tag.RowsAffected() > 0 && s.flusher != nil {
+		s.flusher.AddUserFollowers(followeeID, -1)
+		s.flusher.AddUserFollowing(followerID, -1)
+	}
 	return err
 }
 
@@ -38,13 +46,38 @@ func (s *PostgresSocialStore) BlockUser(ctx context.Context, blockerID, blockedI
 		ON CONFLICT (blocker_id, blocked_id) DO NOTHING`, blockerID, blockedID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		DELETE FROM follows
 		WHERE (follower_id = $1 AND followee_id = $2)
-		   OR (follower_id = $2 AND followee_id = $1)`, blockerID, blockedID); err != nil {
+		   OR (follower_id = $2 AND followee_id = $1)
+		RETURNING follower_id::text, followee_id::text`, blockerID, blockedID)
+	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	type edge struct{ follower, followee string }
+	var removed []edge
+	for rows.Next() {
+		var e edge
+		if scanErr := rows.Scan(&e.follower, &e.followee); scanErr != nil {
+			rows.Close()
+			return scanErr
+		}
+		removed = append(removed, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if s.flusher != nil {
+		for _, e := range removed {
+			s.flusher.AddUserFollowing(e.follower, -1)
+			s.flusher.AddUserFollowers(e.followee, -1)
+		}
+	}
+	return nil
 }
 
 func (s *PostgresSocialStore) UnblockUser(ctx context.Context, blockerID, blockedID string) error {
@@ -227,14 +260,21 @@ func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, ta
 		SELECT u.id, u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url,
 		       u.country_code, COALESCE(u.location_label, ''), u.is_public,
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
-		       (SELECT COUNT(*) FROM follows ff WHERE ff.followee_id = u.id)::int AS followers_count,
-		       (SELECT COUNT(*) FROM statuses st
-		         WHERE st.user_id = u.id AND st.status_state = 'active' AND st.expires_at > NOW())::int AS active_statuses
+		       COALESCE(uc.followers_count, 0),
+		       COALESCE(uc.following_count, 0),
+		       COALESCE(uc.active_statuses_count, 0)
 		FROM users u
+		LEFT JOIN user_counters uc ON uc.user_id = u.id
 		WHERE u.id = $2`, viewerID, targetID).Scan(
 		&p.ID, &p.Username, &p.DisplayName, &p.Bio, &p.AvatarURL,
 		&p.CountryCode, &p.LocationLabel, &p.IsPublic,
-		&p.IsFollowing, &p.FollowersCount, &p.ActiveStatuses,
+		&p.IsFollowing, &p.FollowersCount, &p.FollowingCount, &p.ActiveStatuses,
 	)
+	if err == nil && s.flusher != nil {
+		delta := s.flusher.PendingUserDelta(targetID)
+		p.FollowersCount = max(0, p.FollowersCount+int(delta.Followers))
+		p.FollowingCount = max(0, p.FollowingCount+int(delta.Following))
+		p.ActiveStatuses = max(0, p.ActiveStatuses+int(delta.ActiveStatuses))
+	}
 	return p, err
 }

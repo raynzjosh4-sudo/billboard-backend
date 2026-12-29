@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"billboard-backent/api/internal/platform/counters"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -56,11 +57,16 @@ func (s *MemoryFeedStore) RecordSignal(_ context.Context, _, _, _, _ string) err
 }
 
 type PostgresFeedStore struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	flusher *counters.CounterFlusher
 }
 
 func NewPostgresFeedStore(pool *pgxpool.Pool) *PostgresFeedStore {
 	return &PostgresFeedStore{pool: pool}
+}
+
+func (s *PostgresFeedStore) SetCounterFlusher(flusher *counters.CounterFlusher) {
+	s.flusher = flusher
 }
 
 func (s *PostgresFeedStore) ListFeedGroups(
@@ -83,9 +89,13 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		SELECT st.id, st.user_id, st.kind, st.caption, st.media_url, st.thumb_url, st.hls_url,
 		       st.processing_state, st.dominant_color, st.media_width, st.media_height, st.duration_ms,
 		       st.audience, st.poll_scope, st.location_label, st.meta_json, st.media_items_json,
-		       st.status_state, st.views_count, st.reactions_count, st.comments_count,
+		       st.status_state,
+		       COALESCE(sc.views_count, st.views_count, 0),
+		       COALESCE(sc.reactions_count, st.reactions_count, 0),
+		       COALESCE(sc.comments_count, st.comments_count, 0),
 		       st.created_at, st.expires_at,
-		       COALESCE(st.topic, ''), COALESCE(st.language_code, 'en'), COALESCE(st.distribution_stage, 'initial_test'),
+		       COALESCE(st.topic, ''), COALESCE(st.language_code, 'en'),
+		       COALESCE(sc.distribution_stage, st.distribution_stage, 'initial_test'),
 		       u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url, u.country_code, u.location_label, u.is_public,
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
 		       EXISTS(SELECT 1 FROM user_contact_hashes ch
@@ -94,9 +104,10 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		       (SELECT COUNT(*) FROM follows mf
 		         WHERE mf.followee_id = u.id
 		           AND mf.follower_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))::int AS mutual_count,
-		       EXISTS(SELECT 1 FROM status_activity sa
-		               WHERE sa.actor_id = $1 AND sa.action_type = 'view' AND sa.status_id = st.id) AS viewed_by_me
+		       EXISTS(SELECT 1 FROM status_views sv
+		               WHERE sv.viewer_id = $1 AND sv.status_id = st.id) AS viewed_by_me
 		FROM statuses st
+		LEFT JOIN status_counters sc ON sc.status_id = st.id
 		JOIN users u ON u.id = st.user_id
 		WHERE st.user_id <> $1
 		  AND st.status_state = 'active'
@@ -215,40 +226,43 @@ func (s *PostgresFeedStore) ListFeedGroups(
 func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID, action, reason string) error {
 	switch action {
 	case "view", "complete":
+		if s.flusher != nil {
+			s.flusher.RecordStatusView(statusID, viewerID)
+			return nil
+		}
 		_, _ = s.pool.Exec(ctx, `
 			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
 			VALUES ($1, $2, 'view', $3)`, statusID, viewerID, action)
-		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET views_count = views_count + 1 WHERE id = $1`, statusID)
 	case "rewatch":
-		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET rewatches_count = rewatches_count + 1 WHERE id = $1`, statusID)
+		if s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Rewatches: 1})
+			return nil
+		}
 	case "share":
-		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET shares_count = shares_count + 1 WHERE id = $1`, statusID)
+		if s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Shares: 1})
+			return nil
+		}
 	case "profile_visit":
-		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET profile_visits_count = profile_visits_count + 1 WHERE id = $1`, statusID)
+		if s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{ProfileVisits: 1})
+			return nil
+		}
 	case "fast_skip":
-		_, _ = s.pool.Exec(ctx, `UPDATE statuses SET fast_skips_count = fast_skips_count + 1 WHERE id = $1`, statusID)
+		if s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{FastSkips: 1})
+			return nil
+		}
 	case "not_interested", "show_fewer", "report":
-		_, _ = s.pool.Exec(ctx, `
+		if _, err := s.pool.Exec(ctx, `
 			INSERT INTO status_feedback (user_id, status_id, action, reason)
 			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (user_id, status_id, action) DO NOTHING`, viewerID, statusID, action, reason)
-		if action == "report" {
-			_, _ = s.pool.Exec(ctx, `UPDATE statuses SET reports_count = reports_count + 1 WHERE id = $1`, statusID)
+			ON CONFLICT (user_id, status_id, action) DO NOTHING`, viewerID, statusID, action, reason); err != nil {
+			return err
+		}
+		if action == "report" && s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reports: 1})
 		}
 	}
-
-	// Recompute quality_score & 5-stage distribution_stage cleanly in Postgres.
-	_, err := s.pool.Exec(ctx, `
-		UPDATE statuses
-		SET quality_score = (views_count * 1.0) + (rewatches_count * 3.0) + (reactions_count * 2.5)
-		                    + (comments_count * 4.0) + (shares_count * 5.0) + (profile_visits_count * 2.0)
-		                    - (fast_skips_count * 1.2) - (reports_count * 8.0),
-		    distribution_stage = CASE
-		        WHEN reports_count >= 5 THEN 'cooling'
-		        WHEN views_count >= 50 AND (reactions_count + comments_count + shares_count) >= 10 THEN 'cross_region'
-		        WHEN views_count >= 12 AND (reactions_count + comments_count + rewatches_count) >= 3 THEN 'region_topic'
-		        ELSE 'initial_test'
-		    END
-		WHERE id = $1`, statusID)
-	return err
+	return nil
 }
