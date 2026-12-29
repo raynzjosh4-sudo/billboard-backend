@@ -93,6 +93,8 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		       COALESCE(sc.views_count, st.views_count, 0),
 		       COALESCE(sc.reactions_count, st.reactions_count, 0),
 		       COALESCE(sc.comments_count, st.comments_count, 0),
+		       COALESCE(sc.shares_count, 0),
+		       COALESCE(sc.replies_count, 0),
 		       st.created_at, st.expires_at,
 		       COALESCE(st.topic, ''), COALESCE(st.language_code, 'en'),
 		       COALESCE(sc.distribution_stage, st.distribution_stage, 'initial_test'),
@@ -153,12 +155,21 @@ func (s *PostgresFeedStore) ListFeedGroups(
 			&item.ProcessingState, &item.DominantColor, &item.MediaWidth, &item.MediaHeight, &item.DurationMs,
 			&item.Audience, &item.PollScope, &item.LocationLabel, &item.MetaJSON, &item.MediaItemsJSON,
 			&item.StatusState, &item.ViewsCount, &item.ReactionsCount, &item.CommentsCount,
+			&item.SharesCount, &item.RepliesCount,
 			&item.CreatedAt, &item.ExpiresAt,
 			&item.Topic, &item.LanguageCode, &item.DistributionStage,
 			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic,
 			&isFollowing, &fromContacts, &mutualCount, &item.ViewedByMe,
 		); err != nil {
 			return nil, err
+		}
+		if s.flusher != nil {
+			d := s.flusher.PendingStatusDelta(item.ID)
+			item.ViewsCount = max(0, item.ViewsCount+int(d.Views))
+			item.ReactionsCount = max(0, item.ReactionsCount+int(d.Reactions))
+			item.CommentsCount = max(0, item.CommentsCount+int(d.Comments))
+			item.SharesCount = max(0, item.SharesCount+int(d.Shares))
+			item.RepliesCount = max(0, item.RepliesCount+int(d.Replies))
 		}
 		if len(item.MetaJSON) == 0 {
 			item.MetaJSON = json.RawMessage(`{}`)
@@ -236,6 +247,16 @@ func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID
 	case "rewatch":
 		if s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Rewatches: 1})
+			return nil
+		}
+	case "reaction":
+		if s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reactions: 1})
+			return nil
+		}
+	case "unreaction":
+		if s.flusher != nil {
+			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reactions: -1})
 			return nil
 		}
 	case "share":

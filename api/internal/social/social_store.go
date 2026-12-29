@@ -60,6 +60,8 @@ type SocialStore interface {
 	DeleteContactHashes(ctx context.Context, ownerID string) error
 	MatchContactUsers(ctx context.Context, ownerID string, hashes []string) ([]DiscoveredCreator, error)
 	DiscoverCreators(ctx context.Context, viewerID, viewerCountry string, limit int) ([]DiscoveredCreator, error)
+	ListFollowers(ctx context.Context, viewerID, targetID string, limit int) ([]DiscoveredCreator, error)
+	ListFollowing(ctx context.Context, viewerID, targetID string, limit int) ([]DiscoveredCreator, error)
 	GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error)
 }
 
@@ -183,6 +185,14 @@ func (s *MemorySocialStore) MatchContactUsers(_ context.Context, _ string, _ []s
 }
 
 func (s *MemorySocialStore) DiscoverCreators(_ context.Context, _ string, _ string, _ int) ([]DiscoveredCreator, error) {
+	return []DiscoveredCreator{}, nil
+}
+
+func (s *MemorySocialStore) ListFollowers(_ context.Context, _, _ string, _ int) ([]DiscoveredCreator, error) {
+	return []DiscoveredCreator{}, nil
+}
+
+func (s *MemorySocialStore) ListFollowing(_ context.Context, _, _ string, _ int) ([]DiscoveredCreator, error) {
 	return []DiscoveredCreator{}, nil
 }
 

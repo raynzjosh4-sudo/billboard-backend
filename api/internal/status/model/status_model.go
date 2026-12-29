@@ -52,6 +52,8 @@ type Status struct {
 	ViewsCount      int             `json:"views_count"`
 	ReactionsCount  int             `json:"reactions_count"`
 	CommentsCount   int             `json:"comments_count"`
+	SharesCount     int             `json:"shares_count"`
+	RepliesCount    int             `json:"replies_count"`
 	CreatedAt       time.Time       `json:"created_at"`
 	ExpiresAt       time.Time       `json:"expires_at"`
 }

@@ -254,6 +254,71 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 	return out, rows.Err()
 }
 
+func (s *PostgresSocialStore) ListFollowers(ctx context.Context, viewerID, targetID string, limit int) ([]DiscoveredCreator, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	return s.queryFollowConnections(ctx, viewerID, targetID, true, limit)
+}
+
+func (s *PostgresSocialStore) ListFollowing(ctx context.Context, viewerID, targetID string, limit int) ([]DiscoveredCreator, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	return s.queryFollowConnections(ctx, viewerID, targetID, false, limit)
+}
+
+func (s *PostgresSocialStore) queryFollowConnections(
+	ctx context.Context,
+	viewerID, targetID string,
+	followers bool,
+	limit int,
+) ([]DiscoveredCreator, error) {
+	joinClause := "JOIN follows edge ON edge.follower_id = u.id"
+	whereClause := "WHERE edge.followee_id = $2"
+	if !followers {
+		joinClause = "JOIN follows edge ON edge.followee_id = u.id"
+		whereClause = "WHERE edge.follower_id = $2"
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.username, u.display_name, u.avatar_url, u.country_code,
+		       COALESCE(u.location_label, ''), u.is_public,
+		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
+		       COALESCE(uc.active_statuses_count, 0) AS active_statuses
+		FROM users u
+		`+joinClause+`
+		LEFT JOIN user_counters uc ON uc.user_id = u.id
+		`+whereClause+`
+		  AND NOT EXISTS (
+		      SELECT 1 FROM user_blocks b
+		      WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+		         OR (b.blocker_id = u.id AND b.blocked_id = $1)
+		  )
+		ORDER BY edge.created_at DESC
+		LIMIT $3`, viewerID, targetID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]DiscoveredCreator, 0)
+	for rows.Next() {
+		var c DiscoveredCreator
+		if err := rows.Scan(
+			&c.ID, &c.Username, &c.DisplayName, &c.AvatarURL, &c.CountryCode,
+			&c.LocationLabel, &c.IsPublic, &c.IsFollowing, &c.ActiveStatuses,
+		); err != nil {
+			return nil, err
+		}
+		if followers {
+			c.Reason = "Follower"
+		} else {
+			c.Reason = "Following"
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error) {
 	var p PublicProfile
 	err := s.pool.QueryRow(ctx, `

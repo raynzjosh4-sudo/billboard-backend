@@ -5,17 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 
+	"billboard-backent/api/internal/platform/counters"
 	"billboard-backent/api/internal/platform/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type PostgresStatusStore struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	flusher *counters.CounterFlusher
 }
 
 func NewPostgresStatusStore(pool *pgxpool.Pool) *PostgresStatusStore {
 	return &PostgresStatusStore{pool: pool}
+}
+
+func (s *PostgresStatusStore) SetCounterFlusher(flusher *counters.CounterFlusher) {
+	s.flusher = flusher
 }
 
 const statusSelectColumns = `
@@ -26,6 +32,8 @@ const statusSelectColumns = `
 	COALESCE(sc.views_count, st.views_count, 0),
 	COALESCE(sc.reactions_count, st.reactions_count, 0),
 	COALESCE(sc.comments_count, st.comments_count, 0),
+	COALESCE(sc.shares_count, 0),
+	COALESCE(sc.replies_count, 0),
 	st.created_at, st.expires_at
 `
 
@@ -33,7 +41,7 @@ const statusReturningColumns = `
 	id, user_id, kind, caption, media_url, thumb_url, hls_url, processing_state,
 	dominant_color, media_width, media_height, duration_ms, audience, poll_scope,
 	location_label, meta_json, media_items_json, COALESCE(idempotency_key, ''),
-	status_state, views_count, reactions_count, comments_count, created_at, expires_at
+	status_state, views_count, reactions_count, comments_count, 0, 0, created_at, expires_at
 `
 
 func (s *PostgresStatusStore) CreateStatus(ctx context.Context, in CreateStatusInput) (Status, bool, error) {
@@ -93,6 +101,9 @@ func (s *PostgresStatusStore) findByIdempotencyKey(ctx context.Context, userID, 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, db.ErrNotFound
 	}
+	if err == nil {
+		s.applyPendingDelta(&st)
+	}
 	return st, err
 }
 
@@ -129,6 +140,7 @@ func (s *PostgresStatusStore) ListActiveStatusesByUser(
 		if scanErr != nil {
 			return nil, scanErr
 		}
+		s.applyPendingDelta(&st)
 		list = append(list, st)
 	}
 	return list, rows.Err()
@@ -143,6 +155,9 @@ func (s *PostgresStatusStore) GetStatusByID(ctx context.Context, statusID string
 	st, err := scanStatus(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, db.ErrNotFound
+	}
+	if err == nil {
+		s.applyPendingDelta(&st)
 	}
 	return st, err
 }
@@ -164,6 +179,9 @@ func (s *PostgresStatusStore) MarkStatusHLSReady(
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, db.ErrNotFound
 	}
+	if err == nil {
+		s.applyPendingDelta(&st)
+	}
 	return st, err
 }
 
@@ -177,7 +195,22 @@ func (s *PostgresStatusStore) DeleteStatusOwned(ctx context.Context, statusID, o
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, db.ErrNotFound
 	}
+	if err == nil {
+		s.applyPendingDelta(&st)
+	}
 	return st, err
+}
+
+func (s *PostgresStatusStore) applyPendingDelta(st *Status) {
+	if s.flusher == nil || st == nil {
+		return
+	}
+	d := s.flusher.PendingStatusDelta(st.ID)
+	st.ViewsCount = max(0, st.ViewsCount+int(d.Views))
+	st.ReactionsCount = max(0, st.ReactionsCount+int(d.Reactions))
+	st.CommentsCount = max(0, st.CommentsCount+int(d.Comments))
+	st.SharesCount = max(0, st.SharesCount+int(d.Shares))
+	st.RepliesCount = max(0, st.RepliesCount+int(d.Replies))
 }
 
 func scanStatus(row pgx.Row) (Status, error) {
@@ -187,7 +220,7 @@ func scanStatus(row pgx.Row) (Status, error) {
 		&st.ProcessingState, &st.DominantColor, &st.MediaWidth, &st.MediaHeight, &st.DurationMs,
 		&st.Audience, &st.PollScope, &st.LocationLabel, &st.MetaJSON, &st.MediaItemsJSON,
 		&st.IdempotencyKey, &st.StatusState, &st.ViewsCount, &st.ReactionsCount,
-		&st.CommentsCount, &st.CreatedAt, &st.ExpiresAt,
+		&st.CommentsCount, &st.SharesCount, &st.RepliesCount, &st.CreatedAt, &st.ExpiresAt,
 	)
 	return st, err
 }

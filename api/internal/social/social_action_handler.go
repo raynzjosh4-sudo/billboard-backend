@@ -157,6 +157,42 @@ func (h *SocialActionHandler) DiscoverCreators(w http.ResponseWriter, r *http.Re
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"creators": creators})
 }
 
+func (h *SocialActionHandler) GetFollowers(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if targetID == "" {
+		httpkit.WriteError(w, http.StatusBadRequest, "missing_user_id", "User ID is required")
+		return
+	}
+	users, err := h.store.ListFollowers(r.Context(), viewerID, targetID, 100)
+	if err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load followers")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"followers": users})
+}
+
+func (h *SocialActionHandler) GetFollowing(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if targetID == "" {
+		httpkit.WriteError(w, http.StatusBadRequest, "missing_user_id", "User ID is required")
+		return
+	}
+	users, err := h.store.ListFollowing(r.Context(), viewerID, targetID, 100)
+	if err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load following")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"following": users})
+}
+
 func (h *SocialActionHandler) GetPublicProfile(w http.ResponseWriter, r *http.Request) {
 	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
 	if !ok {

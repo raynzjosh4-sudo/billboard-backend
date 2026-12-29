@@ -52,13 +52,15 @@ func main() {
 		}
 		pgSocial := social.NewPostgresSocialStore(pool)
 		pgFeed := statusfeed.NewPostgresFeedStore(pool)
+		pgStatus := statusmodel.NewPostgresStatusStore(pool)
 		flusher = counters.NewCounterFlusher(counters.NewPostgresCounterWriter(pool), log, counters.DefaultFlushInterval)
 		pgSocial.SetCounterFlusher(flusher)
 		pgFeed.SetCounterFlusher(flusher)
+		pgStatus.SetCounterFlusher(flusher)
 
 		userStore = profile.NewPostgresUserStore(pool)
 		sessionStore = session.NewPostgresSessionStore(pool)
-		statusStore = statusmodel.NewPostgresStatusStore(pool)
+		statusStore = pgStatus
 		socialStore = pgSocial
 		feedStore = pgFeed
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)

@@ -79,7 +79,7 @@ func (h *StatusFeedHandler) RecordStatusSignal(w http.ResponseWriter, r *http.Re
 	}
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	switch action {
-	case "view", "complete", "rewatch", "share", "profile_visit", "fast_skip", "not_interested", "show_fewer", "report":
+	case "view", "complete", "rewatch", "reaction", "unreaction", "share", "profile_visit", "fast_skip", "not_interested", "show_fewer", "report":
 	default:
 		httpkit.WriteError(w, http.StatusBadRequest, "invalid_action", "Unsupported status signal action")
 		return

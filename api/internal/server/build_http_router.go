@@ -220,6 +220,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Delete("/users/{userID}/mute", socialActions.UnmuteUser)
 			protected.Patch("/me/interests", socialActions.UpdateInterests)
 			protected.Get("/users/discover", socialActions.DiscoverCreators)
+			protected.Get("/users/{userID}/followers", socialActions.GetFollowers)
+			protected.Get("/users/{userID}/following", socialActions.GetFollowing)
 			protected.Get("/users/{userID}", socialActions.GetPublicProfile)
 			protected.Get("/statuses/feed", statusFeed.GetUpdatesFeed)
 			protected.Post("/statuses/{statusID}/signal", statusFeed.RecordStatusSignal)
