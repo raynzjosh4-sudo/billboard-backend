@@ -40,7 +40,7 @@ type FeedStatusItem struct {
 }
 
 type FeedStore interface {
-	ListFeedGroups(ctx context.Context, viewerID, viewerCountry, tab string, interests []string, limit int) ([]FeedAuthorGroup, error)
+	ListFeedGroups(ctx context.Context, viewerID, viewerCountry, tab string, interests []string, limit, offset int) ([]FeedAuthorGroup, bool, error)
 	RecordSignal(ctx context.Context, viewerID, statusID, action, reason string) error
 }
 
@@ -48,8 +48,8 @@ type MemoryFeedStore struct{}
 
 func NewMemoryFeedStore() *MemoryFeedStore { return &MemoryFeedStore{} }
 
-func (s *MemoryFeedStore) ListFeedGroups(_ context.Context, _, _, _ string, _ []string, _ int) ([]FeedAuthorGroup, error) {
-	return []FeedAuthorGroup{}, nil
+func (s *MemoryFeedStore) ListFeedGroups(_ context.Context, _, _, _ string, _ []string, _, _ int) ([]FeedAuthorGroup, bool, error) {
+	return []FeedAuthorGroup{}, false, nil
 }
 
 func (s *MemoryFeedStore) RecordSignal(_ context.Context, _, _, _, _ string) error {
@@ -73,10 +73,13 @@ func (s *PostgresFeedStore) ListFeedGroups(
 	ctx context.Context,
 	viewerID, viewerCountry, tab string,
 	interests []string,
-	limit int,
-) ([]FeedAuthorGroup, error) {
+	limit, offset int,
+) ([]FeedAuthorGroup, bool, error) {
 	if limit <= 0 || limit > 40 {
-		limit = 25
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	interestSet := make(map[string]bool, len(interests))
 	for _, it := range interests {
@@ -137,9 +140,9 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		          AND EXISTS(SELECT 1 FROM close_friends cf WHERE cf.owner_user_id = u.id AND cf.friend_user_id = $1))
 		  )
 		ORDER BY st.created_at DESC
-		LIMIT 180`, viewerID)
+		LIMIT 300`, viewerID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 
@@ -161,7 +164,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic,
 			&isFollowing, &fromContacts, &mutualCount, &item.ViewedByMe,
 		); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if s.flusher != nil {
 			d := s.flusher.PendingStatusDelta(item.ID)
@@ -218,7 +221,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		grp.Statuses = append(grp.Statuses, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	groups := make([]FeedAuthorGroup, 0, len(order))
@@ -228,52 +231,81 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		groups = append(groups, *g)
 	}
 	sortFeedGroups(groups, tab)
-	if len(groups) > limit {
-		groups = groups[:limit]
+	if offset >= len(groups) {
+		return []FeedAuthorGroup{}, false, nil
 	}
-	return groups, nil
+	end := min(offset+limit, len(groups))
+	hasMore := end < len(groups)
+	return groups[offset:end], hasMore, nil
 }
 
 func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID, action, reason string) error {
+	if action != "not_interested" && action != "show_fewer" && action != "report" {
+		var ownerID string
+		if err := s.pool.QueryRow(ctx, `SELECT user_id::text FROM statuses WHERE id = $1`, statusID).Scan(&ownerID); err != nil {
+			return nil
+		}
+		// Never record owner's own views, reactions, shares, rewatches, or visits.
+		if ownerID == viewerID {
+			return nil
+		}
+	}
 	switch action {
 	case "view", "complete":
 		if s.flusher != nil {
 			s.flusher.RecordStatusView(statusID, viewerID)
-			return nil
 		}
 		_, _ = s.pool.Exec(ctx, `
 			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
-			VALUES ($1, $2, 'view', $3)`, statusID, viewerID, action)
+			SELECT $1, $2, 'view', ''
+			WHERE NOT EXISTS (
+				SELECT 1 FROM status_activity
+				WHERE status_id = $1 AND actor_id = $2 AND action_type = 'view'
+			)`, statusID, viewerID)
+		return nil
 	case "rewatch":
 		if s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Rewatches: 1})
-			return nil
 		}
+		return nil
 	case "reaction":
-		if s.flusher != nil {
+		tag, err := s.pool.Exec(ctx, `
+			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
+			SELECT $1, $2, 'reaction', ''
+			WHERE NOT EXISTS (
+				SELECT 1 FROM status_activity
+				WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'
+			)`, statusID, viewerID)
+		if err == nil && tag.RowsAffected() > 0 && s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reactions: 1})
-			return nil
 		}
+		return nil
 	case "unreaction":
-		if s.flusher != nil {
+		tag, err := s.pool.Exec(ctx, `
+			DELETE FROM status_activity
+			WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'`, statusID, viewerID)
+		if err == nil && tag.RowsAffected() > 0 && s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reactions: -1})
-			return nil
 		}
+		return nil
 	case "share":
+		_, _ = s.pool.Exec(ctx, `
+			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
+			VALUES ($1, $2, 'share', '')`, statusID, viewerID)
 		if s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Shares: 1})
-			return nil
 		}
+		return nil
 	case "profile_visit":
 		if s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{ProfileVisits: 1})
-			return nil
 		}
+		return nil
 	case "fast_skip":
 		if s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{FastSkips: 1})
-			return nil
 		}
+		return nil
 	case "not_interested", "show_fewer", "report":
 		if _, err := s.pool.Exec(ctx, `
 			INSERT INTO status_feedback (user_id, status_id, action, reason)

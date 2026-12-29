@@ -17,6 +17,8 @@ import (
 	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/server"
 	"billboard-backent/api/internal/social"
+	statusactivity "billboard-backent/api/internal/status/activity"
+	statuscomments "billboard-backent/api/internal/status/comments"
 	statusfeed "billboard-backent/api/internal/status/feed"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
@@ -37,6 +39,8 @@ func main() {
 		statusStore  statusmodel.StatusStore
 		socialStore  social.SocialStore
 		feedStore    statusfeed.FeedStore
+		commentStore statuscomments.CommentStore
+		activityStore statusactivity.ActivityStore
 		otpStore     emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
 		flusher      *counters.CounterFlusher
@@ -53,16 +57,21 @@ func main() {
 		pgSocial := social.NewPostgresSocialStore(pool)
 		pgFeed := statusfeed.NewPostgresFeedStore(pool)
 		pgStatus := statusmodel.NewPostgresStatusStore(pool)
+		pgComments := statuscomments.NewPostgresCommentStore(pool)
+		pgActivity := statusactivity.NewPostgresActivityStore(pool)
 		flusher = counters.NewCounterFlusher(counters.NewPostgresCounterWriter(pool), log, counters.DefaultFlushInterval)
 		pgSocial.SetCounterFlusher(flusher)
 		pgFeed.SetCounterFlusher(flusher)
 		pgStatus.SetCounterFlusher(flusher)
+		pgComments.SetCounterFlusher(flusher)
 
 		userStore = profile.NewPostgresUserStore(pool)
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = pgStatus
 		socialStore = pgSocial
 		feedStore = pgFeed
+		commentStore = pgComments
+		activityStore = pgActivity
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -74,6 +83,8 @@ func main() {
 		statusStore = statusmodel.NewMemoryStatusStore()
 		socialStore = social.NewMemorySocialStore()
 		feedStore = statusfeed.NewMemoryFeedStore()
+		commentStore = statuscomments.NewMemoryCommentStore()
+		activityStore = statusactivity.NewMemoryActivityStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
 		closeDB = func() {}
@@ -122,6 +133,8 @@ func main() {
 		Statuses:       statusStore,
 		Social:         socialStore,
 		Feed:           feedStore,
+		Comments:       commentStore,
+		Activity:       activityStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,
 		Tokens:         tokens,

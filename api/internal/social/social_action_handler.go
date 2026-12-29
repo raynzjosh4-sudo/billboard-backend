@@ -3,6 +3,7 @@ package social
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"billboard-backent/api/internal/auth/session"
@@ -149,12 +150,18 @@ func (h *SocialActionHandler) DiscoverCreators(w http.ResponseWriter, r *http.Re
 			viewerCountry = u.CountryCode
 		}
 	}
-	creators, err := h.store.DiscoverCreators(r.Context(), viewerID, viewerCountry, 25)
+	limit := parseIntParam(r, "limit", 25, 1, 60)
+	offset := parseIntParam(r, "offset", 0, 0, 10000)
+	creators, err := h.store.DiscoverCreators(r.Context(), viewerID, viewerCountry, limit, offset)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load suggested creators")
 		return
 	}
-	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"creators": creators})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		"creators":    creators,
+		"has_more":    len(creators) == limit,
+		"next_offset": offset + len(creators),
+	})
 }
 
 func (h *SocialActionHandler) GetFollowers(w http.ResponseWriter, r *http.Request) {
@@ -167,12 +174,18 @@ func (h *SocialActionHandler) GetFollowers(w http.ResponseWriter, r *http.Reques
 		httpkit.WriteError(w, http.StatusBadRequest, "missing_user_id", "User ID is required")
 		return
 	}
-	users, err := h.store.ListFollowers(r.Context(), viewerID, targetID, 100)
+	limit := parseIntParam(r, "limit", 25, 1, 100)
+	offset := parseIntParam(r, "offset", 0, 0, 10000)
+	users, err := h.store.ListFollowers(r.Context(), viewerID, targetID, limit, offset)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load followers")
 		return
 	}
-	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"followers": users})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		"followers":   users,
+		"has_more":    len(users) == limit,
+		"next_offset": offset + len(users),
+	})
 }
 
 func (h *SocialActionHandler) GetFollowing(w http.ResponseWriter, r *http.Request) {
@@ -185,12 +198,33 @@ func (h *SocialActionHandler) GetFollowing(w http.ResponseWriter, r *http.Reques
 		httpkit.WriteError(w, http.StatusBadRequest, "missing_user_id", "User ID is required")
 		return
 	}
-	users, err := h.store.ListFollowing(r.Context(), viewerID, targetID, 100)
+	limit := parseIntParam(r, "limit", 25, 1, 100)
+	offset := parseIntParam(r, "offset", 0, 0, 10000)
+	users, err := h.store.ListFollowing(r.Context(), viewerID, targetID, limit, offset)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load following")
 		return
 	}
-	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"following": users})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		"following":   users,
+		"has_more":    len(users) == limit,
+		"next_offset": offset + len(users),
+	})
+}
+
+func parseIntParam(r *http.Request, key string, fallback, minVal, maxVal int) int {
+	raw := strings.TrimSpace(r.URL.Query().Get(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < minVal {
+		return fallback
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
 }
 
 func (h *SocialActionHandler) GetPublicProfile(w http.ResponseWriter, r *http.Request) {

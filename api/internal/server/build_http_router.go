@@ -12,6 +12,7 @@ import (
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/bells"
 	"billboard-backent/api/internal/contacts"
+	"billboard-backent/api/internal/help"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/counters"
 	platformemail "billboard-backent/api/internal/platform/email"
@@ -20,6 +21,8 @@ import (
 	"billboard-backent/api/internal/platform/sms"
 	"billboard-backent/api/internal/platform/storage"
 	"billboard-backent/api/internal/social"
+	statusactivity "billboard-backent/api/internal/status/activity"
+	statuscomments "billboard-backent/api/internal/status/comments"
 	statuscreate "billboard-backent/api/internal/status/create"
 	statusdelete "billboard-backent/api/internal/status/delete"
 	statusfeed "billboard-backent/api/internal/status/feed"
@@ -48,6 +51,8 @@ type RouterDependencies struct {
 	Statuses       statusmodel.StatusStore
 	Social         social.SocialStore
 	Feed           statusfeed.FeedStore
+	Comments       statuscomments.CommentStore
+	Activity       statusactivity.ActivityStore
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
 	Tokens         *session.JWTTokenManager
@@ -85,6 +90,10 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			"mock_google_active": deps.Config.DevAllowMockGoogle,
 		})
 	})
+
+	helpHandler := help.NewHelpHandler()
+	r.Get("/help", helpHandler.ServeIndex)
+	r.Get("/help/{topic}", helpHandler.ServeTopic)
 
 	// Readiness probe (verifies database connectivity)
 	r.Get("/ready", func(w http.ResponseWriter, req *http.Request) {
@@ -151,9 +160,19 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	if feedStore == nil {
 		feedStore = statusfeed.NewMemoryFeedStore()
 	}
+	commentStore := deps.Comments
+	if commentStore == nil {
+		commentStore = statuscomments.NewMemoryCommentStore()
+	}
+	activityStore := deps.Activity
+	if activityStore == nil {
+		activityStore = statusactivity.NewMemoryActivityStore()
+	}
 	contactSync := contacts.NewContactSyncHandler(socialStore)
 	socialActions := social.NewSocialActionHandler(socialStore, deps.Users)
 	statusFeed := statusfeed.NewStatusFeedHandler(feedStore, socialStore, deps.Users)
+	commentHandler := statuscomments.NewCommentHandler(commentStore)
+	activityHandler := statusactivity.NewActivityHandler(activityStore)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
 	if deps.CounterFlusher != nil {
@@ -225,6 +244,13 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Get("/users/{userID}", socialActions.GetPublicProfile)
 			protected.Get("/statuses/feed", statusFeed.GetUpdatesFeed)
 			protected.Post("/statuses/{statusID}/signal", statusFeed.RecordStatusSignal)
+			protected.Get("/statuses/{statusID}/comments", commentHandler.ListComments)
+			protected.Post("/statuses/{statusID}/comments", commentHandler.CreateComment)
+			protected.Post("/comments/{commentID}/like", commentHandler.LikeComment)
+			protected.Delete("/comments/{commentID}/like", commentHandler.UnlikeComment)
+			protected.Delete("/comments/{commentID}", commentHandler.DeleteComment)
+			protected.Get("/statuses/{statusID}/activity", activityHandler.GetStatusActivity)
+			protected.Get("/me/statuses/viewers", activityHandler.GetMyActiveViewers)
 		})
 	})
 

@@ -2,6 +2,7 @@ package statusfeed
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"billboard-backent/api/internal/auth/session"
@@ -49,14 +50,29 @@ func (h *StatusFeedHandler) GetUpdatesFeed(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	groups, err := h.feed.ListFeedGroups(r.Context(), viewerID, viewerCountry, tab, interests, 25)
+	limit := 20
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 1 && v <= 40 {
+			limit = v
+		}
+	}
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 && v <= 1000 {
+			offset = v
+		}
+	}
+
+	groups, hasMore, err := h.feed.ListFeedGroups(r.Context(), viewerID, viewerCountry, tab, interests, limit, offset)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load status feed")
 		return
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
-		"tab":    tab,
-		"groups": groups,
+		"tab":         tab,
+		"groups":      groups,
+		"has_more":    hasMore,
+		"next_offset": offset + len(groups),
 	})
 }
 

@@ -194,9 +194,12 @@ func (s *PostgresSocialStore) MatchContactUsers(ctx context.Context, ownerID str
 	return out, rows.Err()
 }
 
-func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, viewerCountry string, limit int) ([]DiscoveredCreator, error) {
+func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, viewerCountry string, limit, offset int) ([]DiscoveredCreator, error) {
 	if limit <= 0 || limit > 60 {
 		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.username, u.display_name, u.avatar_url, u.country_code, u.location_label,
@@ -222,7 +225,7 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 		         (CASE WHEN $2 <> '' AND u.country_code = $2 THEN 1 ELSE 0 END) DESC,
 		         active_statuses DESC,
 		         u.created_at DESC
-		LIMIT $3`, viewerID, viewerCountry, limit)
+		LIMIT $3 OFFSET $4`, viewerID, viewerCountry, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -254,25 +257,31 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 	return out, rows.Err()
 }
 
-func (s *PostgresSocialStore) ListFollowers(ctx context.Context, viewerID, targetID string, limit int) ([]DiscoveredCreator, error) {
+func (s *PostgresSocialStore) ListFollowers(ctx context.Context, viewerID, targetID string, limit, offset int) ([]DiscoveredCreator, error) {
 	if limit <= 0 || limit > 100 {
-		limit = 50
+		limit = 25
 	}
-	return s.queryFollowConnections(ctx, viewerID, targetID, true, limit)
+	if offset < 0 {
+		offset = 0
+	}
+	return s.queryFollowConnections(ctx, viewerID, targetID, true, limit, offset)
 }
 
-func (s *PostgresSocialStore) ListFollowing(ctx context.Context, viewerID, targetID string, limit int) ([]DiscoveredCreator, error) {
+func (s *PostgresSocialStore) ListFollowing(ctx context.Context, viewerID, targetID string, limit, offset int) ([]DiscoveredCreator, error) {
 	if limit <= 0 || limit > 100 {
-		limit = 50
+		limit = 25
 	}
-	return s.queryFollowConnections(ctx, viewerID, targetID, false, limit)
+	if offset < 0 {
+		offset = 0
+	}
+	return s.queryFollowConnections(ctx, viewerID, targetID, false, limit, offset)
 }
 
 func (s *PostgresSocialStore) queryFollowConnections(
 	ctx context.Context,
 	viewerID, targetID string,
 	followers bool,
-	limit int,
+	limit, offset int,
 ) ([]DiscoveredCreator, error) {
 	joinClause := "JOIN follows edge ON edge.follower_id = u.id"
 	whereClause := "WHERE edge.followee_id = $2"
@@ -295,7 +304,7 @@ func (s *PostgresSocialStore) queryFollowConnections(
 		         OR (b.blocker_id = u.id AND b.blocked_id = $1)
 		  )
 		ORDER BY edge.created_at DESC
-		LIMIT $3`, viewerID, targetID, limit)
+		LIMIT $3 OFFSET $4`, viewerID, targetID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
