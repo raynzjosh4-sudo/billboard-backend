@@ -24,6 +24,20 @@ type DiscoveredCreator struct {
 	ActiveStatuses int    `json:"active_statuses"`
 }
 
+type PublicProfile struct {
+	ID             string `json:"id"`
+	Username       string `json:"username"`
+	DisplayName    string `json:"display_name"`
+	Bio            string `json:"bio"`
+	AvatarURL      string `json:"avatar_url"`
+	CountryCode    string `json:"country_code"`
+	LocationLabel  string `json:"location_label"`
+	IsPublic       bool   `json:"is_public"`
+	IsFollowing    bool   `json:"is_following"`
+	FollowersCount int    `json:"followers_count"`
+	ActiveStatuses int    `json:"active_statuses"`
+}
+
 type ContactHashEntry struct {
 	Hash string `json:"hash"`
 	Kind string `json:"kind"` // phone | email
@@ -44,6 +58,7 @@ type SocialStore interface {
 	DeleteContactHashes(ctx context.Context, ownerID string) error
 	MatchContactUsers(ctx context.Context, ownerID string, hashes []string) ([]DiscoveredCreator, error)
 	DiscoverCreators(ctx context.Context, viewerID, viewerCountry string, limit int) ([]DiscoveredCreator, error)
+	GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error)
 }
 
 // MemorySocialStore powers fast local unit tests without Postgres.
@@ -167,6 +182,10 @@ func (s *MemorySocialStore) MatchContactUsers(_ context.Context, _ string, _ []s
 
 func (s *MemorySocialStore) DiscoverCreators(_ context.Context, _ string, _ string, _ int) ([]DiscoveredCreator, error) {
 	return []DiscoveredCreator{}, nil
+}
+
+func (s *MemorySocialStore) GetPublicProfile(_ context.Context, _, targetID string) (PublicProfile, error) {
+	return PublicProfile{ID: targetID, IsPublic: true}, nil
 }
 
 // PostgresSocialStore implements SocialStore against Supabase / standalone PostgreSQL.

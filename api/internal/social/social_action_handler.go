@@ -1,6 +1,7 @@
 package social
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/user/profile"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 type SocialActionHandler struct {
@@ -153,4 +155,26 @@ func (h *SocialActionHandler) DiscoverCreators(w http.ResponseWriter, r *http.Re
 		return
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"creators": creators})
+}
+
+func (h *SocialActionHandler) GetPublicProfile(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(chi.URLParam(r, "userID"))
+	if targetID == "" {
+		httpkit.WriteError(w, http.StatusBadRequest, "missing_user_id", "User ID is required")
+		return
+	}
+	p, err := h.store.GetPublicProfile(r.Context(), viewerID, targetID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpkit.WriteError(w, http.StatusNotFound, "user_not_found", "User not found")
+			return
+		}
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load profile")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"profile": p})
 }

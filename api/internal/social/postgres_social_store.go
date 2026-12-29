@@ -220,3 +220,21 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 	}
 	return out, rows.Err()
 }
+
+func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error) {
+	var p PublicProfile
+	err := s.pool.QueryRow(ctx, `
+		SELECT u.id, u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url,
+		       u.country_code, COALESCE(u.location_label, ''), u.is_public,
+		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
+		       (SELECT COUNT(*) FROM follows ff WHERE ff.followee_id = u.id)::int AS followers_count,
+		       (SELECT COUNT(*) FROM statuses st
+		         WHERE st.user_id = u.id AND st.status_state = 'active' AND st.expires_at > NOW())::int AS active_statuses
+		FROM users u
+		WHERE u.id = $2`, viewerID, targetID).Scan(
+		&p.ID, &p.Username, &p.DisplayName, &p.Bio, &p.AvatarURL,
+		&p.CountryCode, &p.LocationLabel, &p.IsPublic,
+		&p.IsFollowing, &p.FollowersCount, &p.ActiveStatuses,
+	)
+	return p, err
+}
