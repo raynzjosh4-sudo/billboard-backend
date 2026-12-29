@@ -84,6 +84,17 @@ var topics = []HelpTopic{
 		Privacy: "Only the owner of a status can see the list of people who viewed or interacted with it.",
 	},
 	{
+		Slug:    "comments",
+		Title:   "Comments & Replies",
+		Summary: "Join public conversations under active 24-hour statuses with threaded replies, quick emojis, edits, and creator moderation.",
+		Bullets: []string{
+			"Swipe right on any comment (or tap Reply) to quote and reply directly inside its thread.",
+			"Double-tap a comment to like it, or long-press for Copy, Edit (within 15 minutes), Pin, Delete, or Report.",
+			"Use public comments for open discussion and ring a Bell when you want to exchange contact details privately.",
+		},
+		Privacy: "Comments follow the audience of the status they belong to. Blocked users and comments you report are hidden from your view.",
+	},
+	{
 		Slug:    "about",
 		Title:   "About Billboard",
 		Summary: "Billboard is a status-first social app built for fast, expressive 24-hour updates and private two-way connections via Bells.",

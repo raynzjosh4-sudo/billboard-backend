@@ -58,6 +58,10 @@ func main() {
 		pgFeed := statusfeed.NewPostgresFeedStore(pool)
 		pgStatus := statusmodel.NewPostgresStatusStore(pool)
 		pgComments := statuscomments.NewPostgresCommentStore(pool)
+		if err := pgComments.EnsureCommentsSchema(context.Background()); err != nil {
+			log.Error("comments_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
 		pgActivity := statusactivity.NewPostgresActivityStore(pool)
 		flusher = counters.NewCounterFlusher(counters.NewPostgresCounterWriter(pool), log, counters.DefaultFlushInterval)
 		pgSocial.SetCounterFlusher(flusher)
