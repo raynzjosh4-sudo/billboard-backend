@@ -11,10 +11,15 @@ import (
 )
 
 type CreateBellHandler struct {
-	users         profile.UserStore
-	erlang        *ErlangBellClient
-	notifs        notifications.NotificationStore
-	onStatusReply func(statusID string)
+	users          profile.UserStore
+	erlang         *ErlangBellClient
+	notifs         notifications.NotificationStore
+	onStatusReply  func(statusID string)
+	onBellActivity func(senderID, recipientID, bellID, note string)
+}
+
+func (h *CreateBellHandler) SetOnBellActivity(fn func(senderID, recipientID, bellID, note string)) {
+	h.onBellActivity = fn
 }
 
 func (h *CreateBellHandler) SetOnStatusReply(fn func(statusID string)) {
@@ -88,6 +93,9 @@ func (h *CreateBellHandler) CreateBell(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Kind == "status_reply" && req.LinkedStatusID != "" && h.onStatusReply != nil {
 		h.onStatusReply(req.LinkedStatusID)
+	}
+	if h.onBellActivity != nil {
+		h.onBellActivity(sender.ID, recipient.ID, created.ID, req.Note)
 	}
 	if h.notifs != nil {
 		notifType := "bell"

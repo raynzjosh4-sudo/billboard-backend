@@ -7,6 +7,7 @@ import (
 	"time"
 
 	emailauth "billboard-backent/api/internal/auth/email"
+	"billboard-backent/api/internal/agents"
 	"billboard-backent/api/internal/auth/google"
 	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
@@ -56,6 +57,8 @@ type RouterDependencies struct {
 	Comments       statuscomments.CommentStore
 	Activity       statusactivity.ActivityStore
 	Notifications  notifications.NotificationStore
+	AgentStore     agents.AgentStore
+	AgentLLM       agents.LLMGenerator
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
 	Tokens         *session.JWTTokenManager
@@ -190,10 +193,22 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	userSettings := usersettings.NewUserSettingsHandler(deps.Users, deps.Sessions, socialStore)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
-	if deps.CounterFlusher != nil {
-		createStatus.SetOnStatusCreated(func(uid string) {
+	agentTick, agentHooks := buildAgentSimulation(
+		deps, statusStore, commentStore, erlangBells, socialStore, notifStore,
+	)
+	googleSignIn.SetOnNewRealUser(agentHooks.HandleRealUserOnboardedAsync)
+	verifyEmailCode.SetOnNewRealUser(agentHooks.HandleRealUserOnboardedAsync)
+	verifyPhoneCode.SetOnNewRealUser(agentHooks.HandleRealUserOnboardedAsync)
+	commentHandler.SetOnCommentCreated(agentHooks.HandleCommentCreatedAsync)
+	createBell.SetOnBellActivity(agentHooks.HandleBellActivityAsync)
+	respondBell.SetOnBellActivity(agentHooks.HandleBellActivityAsync)
+	createStatus.SetOnStatusCreated(func(uid, sid, caption string) {
+		if deps.CounterFlusher != nil {
 			deps.CounterFlusher.AddUserActiveStatuses(uid, 1)
-		})
+		}
+		agentHooks.HandleStatusCreatedAsync(uid, sid, caption)
+	})
+	if deps.CounterFlusher != nil {
 		deleteStatus.SetOnOwnerCountDec(func(uid string) {
 			deps.CounterFlusher.AddUserActiveStatuses(uid, -1)
 		})
@@ -203,6 +218,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	}
 
 	r.Post("/internal/statuses/{statusID}/ready", markStatusReady.MarkStatusHLSReady)
+	r.Post("/internal/agents/tick", agentTick.HandleTick)
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Use(globalLimiter.LimitRequests)

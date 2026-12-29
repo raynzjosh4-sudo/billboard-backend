@@ -13,7 +13,12 @@ import (
 )
 
 type CommentHandler struct {
-	store CommentStore
+	store            CommentStore
+	onCommentCreated func(authorID, statusID, commentID, parentCommentID, body string)
+}
+
+func (h *CommentHandler) SetOnCommentCreated(fn func(authorID, statusID, commentID, parentCommentID, body string)) {
+	h.onCommentCreated = fn
 }
 
 func NewCommentHandler(store CommentStore) *CommentHandler {
@@ -73,7 +78,8 @@ func (h *CommentHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 		httpkit.WriteError(w, http.StatusBadRequest, "empty_comment", "Comment cannot be empty")
 		return
 	}
-	comment, total, err := h.store.CreateComment(r.Context(), authorID, statusID, strings.TrimSpace(req.ParentCommentID), body)
+	parentID := strings.TrimSpace(req.ParentCommentID)
+	comment, total, err := h.store.CreateComment(r.Context(), authorID, statusID, parentID, body)
 	if errors.Is(err, db.ErrNotFound) {
 		httpkit.WriteError(w, http.StatusNotFound, "status_not_found", "Status or parent comment not found")
 		return
@@ -81,6 +87,9 @@ func (h *CommentHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not post comment")
 		return
+	}
+	if h.onCommentCreated != nil {
+		h.onCommentCreated(authorID, statusID, comment.ID, parentID, body)
 	}
 	httpkit.WriteJSON(w, http.StatusCreated, map[string]any{
 		"comment":     comment,

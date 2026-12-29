@@ -20,9 +20,10 @@ type VerifyEmailCodeHandler struct {
 	otps     EmailOTPStore
 	users    profile.UserStore
 	sessions session.SessionStore
-	tokens   *session.JWTTokenManager
-	sender   platformemail.EmailSender
-	notifs   notifications.NotificationStore
+	tokens        *session.JWTTokenManager
+	sender        platformemail.EmailSender
+	notifs        notifications.NotificationStore
+	onNewRealUser func()
 }
 
 func NewVerifyEmailCodeHandler(
@@ -43,6 +44,10 @@ func NewVerifyEmailCodeHandler(
 
 func (h *VerifyEmailCodeHandler) SetNotificationsStore(store notifications.NotificationStore) {
 	h.notifs = store
+}
+
+func (h *VerifyEmailCodeHandler) SetOnNewRealUser(fn func()) {
+	h.onNewRealUser = fn
 }
 
 func (h *VerifyEmailCodeHandler) VerifyEmailCode(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +152,9 @@ func (h *VerifyEmailCodeHandler) VerifyEmailCode(w http.ResponseWriter, r *http.
 		}
 	}
 	session.DispatchLoginAlertAsync(h.sender, emitInApp, user, isNew, "Email code", deviceName, ipAddr)
+	if isNew && !user.IsAgent && h.onNewRealUser != nil {
+		h.onNewRealUser()
+	}
 
 	httpkit.WriteJSON(w, http.StatusOK, session.AuthResponse{
 		User: user,

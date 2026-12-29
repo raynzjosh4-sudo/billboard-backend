@@ -16,10 +16,10 @@ type CreateStatusHandler struct {
 	statuses        statusmodel.StatusStore
 	r2              *storage.R2Presigner
 	dispatcher      *statusprocessing.VideoTranscodeDispatcher
-	onStatusCreated func(userID string)
+	onStatusCreated func(userID, statusID, caption string)
 }
 
-func (h *CreateStatusHandler) SetOnStatusCreated(fn func(userID string)) {
+func (h *CreateStatusHandler) SetOnStatusCreated(fn func(userID, statusID, caption string)) {
 	h.onStatusCreated = fn
 }
 
@@ -96,7 +96,7 @@ func (h *CreateStatusHandler) CreateStatus(w http.ResponseWriter, r *http.Reques
 		h.dispatcher.DispatchAsync(created.ID, userID, sourceKey, thumbKey)
 	}
 	if !wasDuplicate && h.onStatusCreated != nil {
-		h.onStatusCreated(userID)
+		h.onStatusCreated(userID, created.ID, created.Caption)
 	}
 
 	statusCode := http.StatusCreated

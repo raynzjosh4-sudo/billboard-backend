@@ -18,6 +18,7 @@ type DiscoveredCreator struct {
 	CountryCode    string `json:"country_code"`
 	LocationLabel  string `json:"location_label"`
 	IsPublic       bool   `json:"is_public"`
+	IsAgent        bool   `json:"is_agent,omitempty"`
 	IsFollowing    bool   `json:"is_following"`
 	MutualCount    int    `json:"mutual_count"`
 	Reason         string `json:"reason"`
@@ -34,6 +35,7 @@ type PublicProfile struct {
 	CountryCode    string `json:"country_code"`
 	LocationLabel  string `json:"location_label"`
 	IsPublic       bool   `json:"is_public"`
+	IsAgent        bool   `json:"is_agent,omitempty"`
 	IsActive       bool   `json:"is_active"`
 	IsFollowing    bool   `json:"is_following"`
 	FollowersCount int    `json:"followers_count"`

@@ -16,10 +16,11 @@ import (
 type GoogleSignInHandler struct {
 	users    profile.UserStore
 	sessions session.SessionStore
-	verifier *GoogleTokenVerifier
-	tokens   *session.JWTTokenManager
-	sender   platformemail.EmailSender
-	notifs   notifications.NotificationStore
+	verifier      *GoogleTokenVerifier
+	tokens        *session.JWTTokenManager
+	sender        platformemail.EmailSender
+	notifs        notifications.NotificationStore
+	onNewRealUser func()
 }
 
 func NewGoogleSignInHandler(
@@ -39,6 +40,10 @@ func NewGoogleSignInHandler(
 func (h *GoogleSignInHandler) SetLoginAlerts(sender platformemail.EmailSender, notifs notifications.NotificationStore) {
 	h.sender = sender
 	h.notifs = notifs
+}
+
+func (h *GoogleSignInHandler) SetOnNewRealUser(fn func()) {
+	h.onNewRealUser = fn
 }
 
 func (h *GoogleSignInHandler) SignInWithGoogle(w http.ResponseWriter, r *http.Request) {
@@ -98,6 +103,9 @@ func (h *GoogleSignInHandler) SignInWithGoogle(w http.ResponseWriter, r *http.Re
 		}
 	}
 	session.DispatchLoginAlertAsync(h.sender, emitInApp, user, isNew, "Google", deviceName, ipAddr)
+	if isNew && !user.IsAgent && h.onNewRealUser != nil {
+		h.onNewRealUser()
+	}
 
 	httpkit.WriteJSON(w, http.StatusOK, session.AuthResponse{
 		User: user,

@@ -11,8 +11,13 @@ import (
 )
 
 type RespondBellHandler struct {
-	users  profile.UserStore
-	erlang *ErlangBellClient
+	users          profile.UserStore
+	erlang         *ErlangBellClient
+	onBellActivity func(senderID, recipientID, bellID, note string)
+}
+
+func (h *RespondBellHandler) SetOnBellActivity(fn func(senderID, recipientID, bellID, note string)) {
+	h.onBellActivity = fn
 }
 
 func NewRespondBellHandler(users profile.UserStore, erlang *ErlangBellClient) *RespondBellHandler {
@@ -102,6 +107,9 @@ func (h *RespondBellHandler) ReplyBell(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeRealtimeError(w, err)
 		return
+	}
+	if h.onBellActivity != nil {
+		h.onBellActivity(sender.ID, recipient.ID, child.ID, req.Note)
 	}
 	httpkit.WriteJSON(w, http.StatusCreated, map[string]any{
 		"parent": parent,

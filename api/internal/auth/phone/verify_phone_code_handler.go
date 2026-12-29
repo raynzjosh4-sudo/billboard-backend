@@ -20,9 +20,10 @@ type VerifyPhoneCodeHandler struct {
 	otps     PhoneOTPStore
 	users    profile.UserStore
 	sessions session.SessionStore
-	tokens   *session.JWTTokenManager
-	sender   platformemail.EmailSender
-	notifs   notifications.NotificationStore
+	tokens        *session.JWTTokenManager
+	sender        platformemail.EmailSender
+	notifs        notifications.NotificationStore
+	onNewRealUser func()
 }
 
 func NewVerifyPhoneCodeHandler(
@@ -42,6 +43,10 @@ func NewVerifyPhoneCodeHandler(
 func (h *VerifyPhoneCodeHandler) SetLoginAlerts(sender platformemail.EmailSender, notifs notifications.NotificationStore) {
 	h.sender = sender
 	h.notifs = notifs
+}
+
+func (h *VerifyPhoneCodeHandler) SetOnNewRealUser(fn func()) {
+	h.onNewRealUser = fn
 }
 
 func (h *VerifyPhoneCodeHandler) VerifyPhoneCode(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +145,9 @@ func (h *VerifyPhoneCodeHandler) VerifyPhoneCode(w http.ResponseWriter, r *http.
 		}
 	}
 	session.DispatchLoginAlertAsync(h.sender, emitInApp, user, isNew, "Phone SMS", deviceName, ipAddr)
+	if isNew && !user.IsAgent && h.onNewRealUser != nil {
+		h.onNewRealUser()
+	}
 
 	httpkit.WriteJSON(w, http.StatusOK, session.AuthResponse{
 		User: user,

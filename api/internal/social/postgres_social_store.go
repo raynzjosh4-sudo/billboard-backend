@@ -203,7 +203,7 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.username, u.display_name, u.avatar_url, u.country_code, u.location_label,
-		       u.is_public,
+		       u.is_public, COALESCE(u.is_agent, FALSE),
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
 		       EXISTS(SELECT 1 FROM user_contact_hashes ch
 		               WHERE ch.owner_user_id = $1
@@ -216,6 +216,10 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 		FROM users u
 		WHERE u.id <> $1
 		  AND NOT EXISTS (
+		      SELECT 1 FROM agent_personas ap
+		      WHERE ap.user_id = u.id AND ap.is_retired = TRUE
+		  )
+		  AND NOT EXISTS (
 		      SELECT 1 FROM follows f
 		      WHERE f.follower_id = $1 AND f.followee_id = u.id
 		  )
@@ -226,6 +230,7 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 		  )
 		ORDER BY from_contacts DESC,
 		         mutual_count DESC,
+		         (CASE WHEN COALESCE(u.is_agent, FALSE) = FALSE THEN 0 ELSE 1 END) ASC,
 		         (CASE WHEN $2 <> '' AND u.country_code = $2 THEN 1 ELSE 0 END) DESC,
 		         active_statuses DESC,
 		         u.created_at DESC
@@ -239,7 +244,7 @@ func (s *PostgresSocialStore) DiscoverCreators(ctx context.Context, viewerID, vi
 		var c DiscoveredCreator
 		if err := rows.Scan(
 			&c.ID, &c.Username, &c.DisplayName, &c.AvatarURL, &c.CountryCode,
-			&c.LocationLabel, &c.IsPublic, &c.IsFollowing, &c.FromContacts,
+			&c.LocationLabel, &c.IsPublic, &c.IsAgent, &c.IsFollowing, &c.FromContacts,
 			&c.MutualCount, &c.ActiveStatuses,
 		); err != nil {
 			return nil, err
@@ -336,7 +341,7 @@ func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, ta
 	var p PublicProfile
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.id, u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url,
-		       u.country_code, COALESCE(u.location_label, ''), u.is_public,
+		       u.country_code, COALESCE(u.location_label, ''), u.is_public, COALESCE(u.is_agent, FALSE),
 		       COALESCE(u.last_active_at > NOW() - INTERVAL '5 minutes', FALSE) AS is_active,
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
 		       COALESCE(uc.followers_count, 0),
@@ -346,7 +351,7 @@ func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, ta
 		LEFT JOIN user_counters uc ON uc.user_id = u.id
 		WHERE u.id = $2`, viewerID, targetID).Scan(
 		&p.ID, &p.Username, &p.DisplayName, &p.Bio, &p.AvatarURL,
-		&p.CountryCode, &p.LocationLabel, &p.IsPublic, &p.IsActive,
+		&p.CountryCode, &p.LocationLabel, &p.IsPublic, &p.IsAgent, &p.IsActive,
 		&p.IsFollowing, &p.FollowersCount, &p.FollowingCount, &p.ActiveStatuses,
 	)
 	if err == nil && s.flusher != nil {

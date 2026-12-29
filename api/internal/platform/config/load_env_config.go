@@ -25,6 +25,9 @@ type Config struct {
 	VideoWorkerURL       string
 	VideoWorkerSecret    string
 	ErlangRealtimeURL    string
+	AgentLLMProvider     string
+	AgentLLMAPIKey       string
+	AgentLLMModel        string
 	R2AccountID          string
 	R2AccessKeyID        string
 	R2SecretAccessKey    string
@@ -68,6 +71,9 @@ func LoadEnvConfig() (Config, error) {
 		VideoWorkerURL:      strings.TrimRight(readEnvString("VIDEO_WORKER_URL", ""), "/"),
 		VideoWorkerSecret:   readEnvString("VIDEO_WORKER_SECRET", readEnvString("INTERNAL_SECRET", "dev-internal-secret")),
 		ErlangRealtimeURL:   readEnvString("ERLANG_REALTIME_URL", "http://localhost:8081"),
+		AgentLLMProvider:    readEnvString("AGENT_LLM_PROVIDER", ""),
+		AgentLLMAPIKey:      resolveAgentLLMKey(),
+		AgentLLMModel:       readEnvString("AGENT_LLM_MODEL", ""),
 		R2AccountID:         readEnvString("R2_ACCOUNT_ID", ""),
 		R2AccessKeyID:       readEnvString("R2_ACCESS_KEY_ID", ""),
 		R2SecretAccessKey:   readEnvString("R2_SECRET_ACCESS_KEY", ""),
@@ -115,6 +121,19 @@ func (c Config) HasAfricasTalkingSMS() bool {
 
 func (c Config) HasVideoWorker() bool {
 	return c.VideoWorkerURL != "" && c.VideoWorkerSecret != ""
+}
+
+func (c Config) HasAgentLLM() bool {
+	return c.AgentLLMAPIKey != ""
+}
+
+func resolveAgentLLMKey() string {
+	for _, key := range []string{"AGENT_LLM_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func validateConfig(cfg Config) error {

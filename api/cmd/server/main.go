@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 
+	"billboard-backent/api/internal/agents"
 	emailauth "billboard-backent/api/internal/auth/email"
 	"billboard-backent/api/internal/auth/google"
 	phoneauth "billboard-backent/api/internal/auth/phone"
@@ -43,6 +44,7 @@ func main() {
 		commentStore  statuscomments.CommentStore
 		activityStore statusactivity.ActivityStore
 		notifStore    notifications.NotificationStore
+		agentStore    agents.AgentStore
 		otpStore      emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
 		flusher      *counters.CounterFlusher
@@ -83,6 +85,11 @@ func main() {
 			log.Error("user_settings_schema_init_failed", "error", err.Error())
 			os.Exit(1)
 		}
+		pgAgents := agents.NewPostgresAgentStore(pool)
+		if err := pgAgents.EnsureAgentsSchema(context.Background()); err != nil {
+			log.Error("agents_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
 		userStore = pgUsers
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = pgStatus
@@ -91,6 +98,7 @@ func main() {
 		commentStore = pgComments
 		activityStore = pgActivity
 		notifStore = pgNotifs
+		agentStore = pgAgents
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -105,6 +113,7 @@ func main() {
 		commentStore = statuscomments.NewMemoryCommentStore()
 		activityStore = statusactivity.NewMemoryActivityStore()
 		notifStore = notifications.NewMemoryNotificationStore()
+		agentStore = agents.NewMemoryAgentStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
 		closeDB = func() {}
@@ -156,6 +165,7 @@ func main() {
 		Comments:       commentStore,
 		Activity:       activityStore,
 		Notifications:  notifStore,
+		AgentStore:     agentStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,
 		Tokens:         tokens,

@@ -11,7 +11,7 @@ import (
 const userSelectCols = `
 	id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
 	username, display_name, bio, country_code, location_label, avatar_url,
-	is_public, COALESCE(default_audience, 'public'),
+	is_public, COALESCE(is_agent, FALSE), COALESCE(default_audience, 'public'),
 	COALESCE(allow_comments, TRUE), COALESCE(allow_reactions, TRUE),
 	COALESCE(show_location, TRUE), COALESCE(login_alerts_enabled, TRUE),
 	created_at, updated_at`
@@ -20,7 +20,7 @@ func scanUserRow(scanner interface{ Scan(...any) error }, u *User) error {
 	return scanner.Scan(
 		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
 		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.DefaultAudience,
+		&u.IsPublic, &u.IsAgent, &u.DefaultAudience,
 		&u.AllowComments, &u.AllowReactions, &u.ShowLocation, &u.LoginAlertsEnabled,
 		&u.CreatedAt, &u.UpdatedAt,
 	)

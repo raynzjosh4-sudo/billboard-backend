@@ -28,6 +28,7 @@ type User struct {
 	LocationLabel      string    `json:"location_label"`
 	AvatarURL          string    `json:"avatar_url"`
 	IsPublic           bool      `json:"is_public"`
+	IsAgent            bool      `json:"is_agent,omitempty"`
 	DefaultAudience    string    `json:"default_audience"`
 	AllowComments      bool      `json:"allow_comments"`
 	AllowReactions     bool      `json:"allow_reactions"`

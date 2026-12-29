@@ -74,6 +74,9 @@ func sortFeedGroups(groups []FeedAuthorGroup, tab string) {
 		if groups[i].PriorityTier != groups[j].PriorityTier {
 			return groups[i].PriorityTier < groups[j].PriorityTier
 		}
+		if groups[i].PriorityTier < 5 && groups[i].IsAgent != groups[j].IsAgent {
+			return !groups[i].IsAgent
+		}
 		return groups[i].LatestAt.After(groups[j].LatestAt)
 	})
 }
