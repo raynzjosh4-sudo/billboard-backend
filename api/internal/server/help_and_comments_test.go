@@ -29,10 +29,12 @@ func TestHelpCenterRoutes(t *testing.T) {
 		contains string
 	}{
 		{"/help", "Billboard Help Center"},
+		{"/help", "billboard.alphacloudes.com"},
 		{"/help/bells", "How Bells Work"},
 		{"/help/status-privacy", "Status Privacy"},
 		{"/help/contact-sync", "SHA-256"},
 		{"/help/comments", "Comments &amp; Replies"},
+		{"/help/about", "AlphaCloudes"},
 		{"/help/unknown-topic", "Billboard Help Center"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
