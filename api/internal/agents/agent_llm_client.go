@@ -17,10 +17,11 @@ var ErrLLMNotConfigured = errors.New("agent llm api key is not configured")
 // HTTPTextLLMClient calls Gemini or OpenAI low-cost flash/mini endpoints over plain net/http
 // with zero tool calls and strict prompt sanitization.
 type HTTPTextLLMClient struct {
-	provider   string // "gemini" | "openai"
-	apiKey     string
-	model      string
-	httpClient *http.Client
+	provider      string // "gemini" | "openai"
+	apiKey        string
+	model         string
+	geminiBaseURL string
+	httpClient    *http.Client
 }
 
 func NewHTTPTextLLMClient(provider, apiKey, model string) *HTTPTextLLMClient {
@@ -38,14 +39,15 @@ func NewHTTPTextLLMClient(provider, apiKey, model string) *HTTPTextLLMClient {
 		if cleanProvider == "openai" {
 			cleanModel = "gpt-4o-mini"
 		} else {
-			cleanModel = "gemini-2.5-flash-lite"
+			cleanModel = "gemini-3.5-flash-lite"
 		}
 	}
 	return &HTTPTextLLMClient{
-		provider:   cleanProvider,
-		apiKey:     cleanKey,
-		model:      cleanModel,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		provider:      cleanProvider,
+		apiKey:        cleanKey,
+		model:         cleanModel,
+		geminiBaseURL: "https://generativelanguage.googleapis.com",
+		httpClient:    &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
@@ -82,11 +84,15 @@ func (c *HTTPTextLLMClient) callGemini(ctx context.Context, systemPrompt, userPr
 			"maxOutputTokens": maxTokens,
 		},
 	}
+	base := strings.TrimRight(c.geminiBaseURL, "/")
+	if base == "" {
+		base = "https://generativelanguage.googleapis.com"
+	}
 	endpoint := fmt.Sprintf(
-		"https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s",
-		c.model, c.apiKey,
+		"%s/v1beta/models/%s:generateContent",
+		base, c.model,
 	)
-	raw, err := c.postJSON(ctx, endpoint, "", payload)
+	raw, err := c.postJSON(ctx, endpoint, map[string]string{"x-goog-api-key": c.apiKey}, payload)
 	if err != nil {
 		return "", err
 	}
@@ -118,7 +124,7 @@ func (c *HTTPTextLLMClient) callOpenAI(ctx context.Context, systemPrompt, userPr
 		"max_tokens":  maxTokens,
 		"temperature": 0.9,
 	}
-	raw, err := c.postJSON(ctx, "https://api.openai.com/v1/chat/completions", "Bearer "+c.apiKey, payload)
+	raw, err := c.postJSON(ctx, "https://api.openai.com/v1/chat/completions", map[string]string{"Authorization": "Bearer " + c.apiKey}, payload)
 	if err != nil {
 		return "", err
 	}
@@ -138,7 +144,7 @@ func (c *HTTPTextLLMClient) callOpenAI(ctx context.Context, systemPrompt, userPr
 	return cleanGeneratedText(resp.Choices[0].Message.Content), nil
 }
 
-func (c *HTTPTextLLMClient) postJSON(ctx context.Context, urlStr, authHeader string, body any) ([]byte, error) {
+func (c *HTTPTextLLMClient) postJSON(ctx context.Context, urlStr string, headers map[string]string, body any) ([]byte, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -148,8 +154,10 @@ func (c *HTTPTextLLMClient) postJSON(ctx context.Context, urlStr, authHeader str
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if authHeader != "" {
-		req.Header.Set("Authorization", authHeader)
+	for k, v := range headers {
+		if k != "" && v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	res, err := c.httpClient.Do(req)
 	if err != nil {

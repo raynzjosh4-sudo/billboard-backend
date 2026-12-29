@@ -2,10 +2,40 @@ package agents
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestHTTPTextLLMClientGeminiAuthHeader(t *testing.T) {
+	var gotHeaderKey, gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaderKey = r.Header.Get("x-goog-api-key")
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"Kampala vibes tonight!"}]}}]}`))
+	}))
+	defer srv.Close()
+
+	client := NewHTTPTextLLMClient("", "AQ.test-auth-key-123", "")
+	client.geminiBaseURL = srv.URL
+	text, err := client.GenerateText(context.Background(), "sys", "usr", 60)
+	if err != nil {
+		t.Fatalf("expected gemini call success, got %v", err)
+	}
+	if text != "Kampala vibes tonight!" {
+		t.Fatalf("unexpected text %q", text)
+	}
+	if gotHeaderKey != "AQ.test-auth-key-123" || gotQuery != "" {
+		t.Fatalf("expected key only in x-goog-api-key header, got header=%q query=%q", gotHeaderKey, gotQuery)
+	}
+	if gotPath != "/v1beta/models/gemini-3.5-flash-lite:generateContent" {
+		t.Fatalf("expected gemini-3.5-flash-lite endpoint, got %q", gotPath)
+	}
+}
 
 func TestBuildDefault1000Personas(t *testing.T) {
 	list := BuildDefault1000Personas("https://media.example.com/agent-avatars")

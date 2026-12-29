@@ -34,3 +34,9 @@ services:
         value: billboard-media
       - key: R2_PUBLIC_BASE_URL
         sync: false
+      - key: AGENT_LLM_PROVIDER
+        value: gemini
+      - key: AGENT_LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: AGENT_LLM_API_KEY
+        sync: false
