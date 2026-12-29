@@ -19,7 +19,7 @@ func NewMemoryNotificationStore() *MemoryNotificationStore {
 }
 
 func (s *MemoryNotificationStore) EmitNotification(_ context.Context, in EmitInput) error {
-	if in.RecipientID == "" || in.RecipientID == in.ActorID {
+	if in.RecipientID == "" || (in.RecipientID == in.ActorID && in.Type != "login_alert") {
 		return nil
 	}
 	s.mu.Lock()
@@ -122,5 +122,33 @@ func (s *MemoryNotificationStore) MarkAllRead(_ context.Context, recipientID str
 			s.items[i].IsRead = true
 		}
 	}
+	return nil
+}
+
+func (s *MemoryNotificationStore) DeleteNotification(_ context.Context, recipientID, notifID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	filtered := s.items[:0]
+	for _, it := range s.items {
+		if it.RecipientID == recipientID && it.ID == notifID {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	s.items = filtered
+	return nil
+}
+
+func (s *MemoryNotificationStore) ClearAllNotifications(_ context.Context, recipientID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	filtered := s.items[:0]
+	for _, it := range s.items {
+		if it.RecipientID == recipientID {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	s.items = filtered
 	return nil
 }

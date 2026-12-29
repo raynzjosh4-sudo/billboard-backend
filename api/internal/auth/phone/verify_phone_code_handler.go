@@ -1,6 +1,7 @@
 package phoneauth
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"net/http"
@@ -8,7 +9,9 @@ import (
 	"time"
 
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/db"
+	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -18,6 +21,8 @@ type VerifyPhoneCodeHandler struct {
 	users    profile.UserStore
 	sessions session.SessionStore
 	tokens   *session.JWTTokenManager
+	sender   platformemail.EmailSender
+	notifs   notifications.NotificationStore
 }
 
 func NewVerifyPhoneCodeHandler(
@@ -34,6 +39,11 @@ func NewVerifyPhoneCodeHandler(
 	}
 }
 
+func (h *VerifyPhoneCodeHandler) SetLoginAlerts(sender platformemail.EmailSender, notifs notifications.NotificationStore) {
+	h.sender = sender
+	h.notifs = notifs
+}
+
 func (h *VerifyPhoneCodeHandler) VerifyPhoneCode(w http.ResponseWriter, r *http.Request) {
 	httpkit.DisableResponseCache(w)
 	var req struct {
@@ -41,6 +51,7 @@ func (h *VerifyPhoneCodeHandler) VerifyPhoneCode(w http.ResponseWriter, r *http.
 		Code        string `json:"code"`
 		CountryCode string `json:"country_code"`
 		DeviceID    string `json:"device_id"`
+		DeviceName  string `json:"device_name"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
 		return
@@ -104,9 +115,11 @@ func (h *VerifyPhoneCodeHandler) VerifyPhoneCode(w http.ResponseWriter, r *http.
 	if len(deviceID) > 128 {
 		deviceID = deviceID[:128]
 	}
+	deviceName := session.ExtractDeviceName(req.DeviceName, r)
+	ipAddr := session.ExtractClientIP(r)
 
 	expiresAt := time.Now().UTC().Add(h.tokens.RefreshTTL())
-	sess, err := h.sessions.CreateSession(r.Context(), user.ID, deviceID, refreshHash, expiresAt)
+	sess, err := h.sessions.CreateSessionWithMeta(r.Context(), user.ID, deviceID, deviceName, ipAddr, refreshHash, expiresAt)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "session_error", "Could not create session")
 		return
@@ -117,6 +130,16 @@ func (h *VerifyPhoneCodeHandler) VerifyPhoneCode(w http.ResponseWriter, r *http.
 		httpkit.WriteError(w, http.StatusInternalServerError, "token_error", "Could not sign access token")
 		return
 	}
+	var emitInApp func(context.Context, string, string, string) error
+	if h.notifs != nil {
+		store := h.notifs
+		emitInApp = func(ctx context.Context, uid, title, body string) error {
+			return store.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: uid, ActorID: uid, Type: "login_alert", Title: title, Body: body,
+			})
+		}
+	}
+	session.DispatchLoginAlertAsync(h.sender, emitInApp, user, isNew, "Phone SMS", deviceName, ipAddr)
 
 	httpkit.WriteJSON(w, http.StatusOK, session.AuthResponse{
 		User: user,

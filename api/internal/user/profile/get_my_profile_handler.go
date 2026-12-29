@@ -25,6 +25,7 @@ func (h *GetMyProfileHandler) GetMyProfile(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	_ = h.users.TouchUserActivity(r.Context(), userID)
 	user, err := h.users.GetUserByID(r.Context(), userID)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {

@@ -26,7 +26,7 @@ type Notification struct {
 type EmitInput struct {
 	RecipientID string
 	ActorID     string
-	Type        string // comment | comment_reply | comment_like | status_reaction | status_reply | bell | follow | mention
+	Type        string // comment | comment_reply | comment_like | status_reaction | status_reply | bell | follow | mention | login_alert
 	StatusID    string
 	CommentID   string
 	BellID      string
@@ -41,6 +41,8 @@ type NotificationStore interface {
 	GetUnreadCount(ctx context.Context, recipientID string) (int, error)
 	MarkRead(ctx context.Context, recipientID, notifID string) error
 	MarkAllRead(ctx context.Context, recipientID string) error
+	DeleteNotification(ctx context.Context, recipientID, notifID string) error
+	ClearAllNotifications(ctx context.Context, recipientID string) error
 }
 
 func truncateRunes(s string, max int) string {

@@ -38,6 +38,7 @@ import (
 	"billboard-backent/api/internal/user/identities"
 	"billboard-backent/api/internal/user/location"
 	"billboard-backent/api/internal/user/profile"
+	usersettings "billboard-backent/api/internal/user/settings"
 	"billboard-backent/api/internal/user/username"
 
 	"github.com/go-chi/chi/v5"
@@ -125,6 +126,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	verifyPhoneCode := phoneauth.NewVerifyPhoneCodeHandler(deps.PhoneOTPs, deps.Users, deps.Sessions, deps.Tokens)
 	refreshSession := session.NewRefreshSessionHandler(deps.Sessions, deps.Users, deps.Tokens)
 	logoutSession := session.NewLogoutSessionHandler(deps.Sessions)
+	sessionMgmt := session.NewSessionManagementHandler(deps.Sessions)
 
 	getMyProfile := profile.NewGetMyProfileHandler(deps.Users, session.RequireAuthenticatedUserID)
 	updateCountry := country.NewUpdateCountryHandler(deps.Users)
@@ -182,6 +184,10 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	commentHandler := statuscomments.NewCommentHandler(commentStore)
 	activityHandler := statusactivity.NewActivityHandler(activityStore)
 	notifHandler := notifications.NewNotificationHandler(notifStore)
+	googleSignIn.SetLoginAlerts(deps.EmailSender, notifStore)
+	verifyEmailCode.SetNotificationsStore(notifStore)
+	verifyPhoneCode.SetLoginAlerts(deps.EmailSender, notifStore)
+	userSettings := usersettings.NewUserSettingsHandler(deps.Users, deps.Sessions, socialStore)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
 	if deps.CounterFlusher != nil {
@@ -223,6 +229,13 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Patch("/me/location", updateLocation.UpdateUserLocation)
 			protected.Patch("/me/avatar", updateAvatar.UpdateUserAvatar)
 			protected.Post("/me/avatar/upload-url", createAvatarUpload.CreateAvatarUploadURL)
+			protected.Patch("/me/privacy", userSettings.UpdatePrivacy)
+			protected.Patch("/me/security/login-alerts", userSettings.UpdateLoginAlerts)
+			protected.Get("/me/account-data", userSettings.GetAccountData)
+			protected.Post("/me/presence", userSettings.HeartbeatPresence)
+			protected.Get("/me/sessions", sessionMgmt.ListMySessions)
+			protected.Post("/me/sessions/revoke-others", sessionMgmt.RevokeOtherSessions)
+			protected.Delete("/me/sessions/{sessionID}", sessionMgmt.RevokeSingleSession)
 			protected.Post("/me/link/google", linkIdentities.LinkGoogle)
 			protected.Post("/me/link/email/verify", linkIdentities.LinkEmailWithOTP)
 			protected.Post("/me/link/phone/verify", linkIdentities.LinkPhoneWithOTP)
@@ -268,6 +281,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Get("/me/notifications/unread-count", notifHandler.GetUnreadCount)
 			protected.Post("/me/notifications/read-all", notifHandler.MarkAllRead)
 			protected.Post("/me/notifications/{notifID}/read", notifHandler.MarkRead)
+			protected.Delete("/me/notifications", notifHandler.ClearAll)
+			protected.Delete("/me/notifications/{notifID}", notifHandler.DeleteOne)
 		})
 	})
 

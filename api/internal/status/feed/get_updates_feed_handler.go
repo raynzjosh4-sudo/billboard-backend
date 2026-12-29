@@ -39,6 +39,7 @@ func (h *StatusFeedHandler) GetUpdatesFeed(w http.ResponseWriter, r *http.Reques
 
 	viewerCountry := ""
 	if h.users != nil {
+		_ = h.users.TouchUserActivity(r.Context(), viewerID)
 		if u, err := h.users.GetUserByID(r.Context(), viewerID); err == nil {
 			viewerCountry = u.CountryCode
 		}
@@ -103,6 +104,9 @@ func (h *StatusFeedHandler) RecordStatusSignal(w http.ResponseWriter, r *http.Re
 	reason := strings.TrimSpace(req.Reason)
 	if len([]rune(reason)) > 200 {
 		reason = string([]rune(reason)[:200])
+	}
+	if h.users != nil {
+		_ = h.users.TouchUserActivity(r.Context(), viewerID)
 	}
 	if err := h.feed.RecordSignal(r.Context(), viewerID, statusID, action, reason); err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not record signal")

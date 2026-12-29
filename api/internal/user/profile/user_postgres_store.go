@@ -22,18 +22,12 @@ func NewPostgresUserStore(pool *pgxpool.Pool) *PostgresUserStore {
 
 func (s *PostgresUserStore) UpsertGoogleUser(ctx context.Context, id GoogleIdentity) (User, bool, error) {
 	var u User
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		       username, display_name, bio, country_code, location_label, avatar_url,
-		       is_public, created_at, updated_at
+	err := scanUserRow(s.pool.QueryRow(ctx, `
+		SELECT `+userSelectCols+`
 		FROM users
 		WHERE google_sub = $1 OR email = $2
 		LIMIT 1
-	`, id.Sub, id.Email).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+	`, id.Sub, id.Email), &u)
 	if err == nil {
 		if u.GoogleSub == "" {
 			_, _ = s.pool.Exec(ctx, `UPDATE users SET google_sub = $1, updated_at = NOW() WHERE id = $2`, id.Sub, u.ID)
@@ -51,17 +45,12 @@ func (s *PostgresUserStore) UpsertGoogleUser(ctx context.Context, id GoogleIdent
 		return User{}, false, err
 	}
 
-	err = s.pool.QueryRow(ctx, `
+	err = scanUserRow(s.pool.QueryRow(ctx, `
 		INSERT INTO users (google_sub, email, username, display_name, avatar_url)
 		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		          username, display_name, bio, country_code, location_label, avatar_url,
-		          is_public, created_at, updated_at
-	`, id.Sub, id.Email, username, id.DisplayName, id.AvatarURL).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+		RETURNING `+userSelectCols,
+		id.Sub, id.Email, username, id.DisplayName, id.AvatarURL,
+	), &u)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -72,18 +61,12 @@ func (s *PostgresUserStore) UpsertGoogleUser(ctx context.Context, id GoogleIdent
 
 func (s *PostgresUserStore) UpsertEmailUser(ctx context.Context, emailAddress, displayName string) (User, bool, error) {
 	var u User
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		       username, display_name, bio, country_code, location_label, avatar_url,
-		       is_public, created_at, updated_at
+	err := scanUserRow(s.pool.QueryRow(ctx, `
+		SELECT `+userSelectCols+`
 		FROM users
 		WHERE email = $1
 		LIMIT 1
-	`, emailAddress).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+	`, emailAddress), &u)
 	if err == nil {
 		u.HasGoogle = u.GoogleSub != ""
 		return u, false, nil
@@ -96,17 +79,12 @@ func (s *PostgresUserStore) UpsertEmailUser(ctx context.Context, emailAddress, d
 	if err != nil {
 		return User{}, false, err
 	}
-	err = s.pool.QueryRow(ctx, `
+	err = scanUserRow(s.pool.QueryRow(ctx, `
 		INSERT INTO users (email, username, display_name)
 		VALUES ($1, $2, $3)
-		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		          username, display_name, bio, country_code, location_label, avatar_url,
-		          is_public, created_at, updated_at
-	`, emailAddress, username, displayName).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+		RETURNING `+userSelectCols,
+		emailAddress, username, displayName,
+	), &u)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -116,19 +94,14 @@ func (s *PostgresUserStore) UpsertEmailUser(ctx context.Context, emailAddress, d
 
 func (s *PostgresUserStore) UpsertPhoneUser(ctx context.Context, phoneE164, countryCode, displayName string) (User, bool, error) {
 	var u User
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		       username, display_name, bio, country_code, location_label, avatar_url,
-		       is_public, created_at, updated_at
+	err := scanUserRow(s.pool.QueryRow(ctx, `
+		SELECT `+userSelectCols+`
 		FROM users
 		WHERE phone = $1
 		LIMIT 1
-	`, phoneE164).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+	`, phoneE164), &u)
 	if err == nil {
+		u.HasGoogle = u.GoogleSub != ""
 		return u, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -143,17 +116,12 @@ func (s *PostgresUserStore) UpsertPhoneUser(ctx context.Context, phoneE164, coun
 	if err != nil {
 		return User{}, false, err
 	}
-	err = s.pool.QueryRow(ctx, `
+	err = scanUserRow(s.pool.QueryRow(ctx, `
 		INSERT INTO users (phone, username, display_name, country_code)
 		VALUES ($1, $2, $3, $4)
-		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		          username, display_name, bio, country_code, location_label, avatar_url,
-		          is_public, created_at, updated_at
-	`, phoneE164, username, displayName, countryCode).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+		RETURNING `+userSelectCols,
+		phoneE164, username, displayName, countryCode,
+	), &u)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -163,16 +131,10 @@ func (s *PostgresUserStore) UpsertPhoneUser(ctx context.Context, phoneE164, coun
 
 func (s *PostgresUserStore) GetUserByID(ctx context.Context, userID string) (User, error) {
 	var u User
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		       username, display_name, bio, country_code, location_label, avatar_url,
-		       is_public, created_at, updated_at
+	err := scanUserRow(s.pool.QueryRow(ctx, `
+		SELECT `+userSelectCols+`
 		FROM users WHERE id = $1
-	`, userID).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+	`, userID), &u)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, db.ErrNotFound
 	}
@@ -206,20 +168,15 @@ func (s *PostgresUserStore) UpdateUserAvatar(ctx context.Context, userID, avatar
 
 func (s *PostgresUserStore) LinkGoogleToUser(ctx context.Context, userID, googleSub, emailAddress string) (User, error) {
 	var u User
-	err := s.pool.QueryRow(ctx, `
+	err := scanUserRow(s.pool.QueryRow(ctx, `
 		UPDATE users
 		SET google_sub = $2,
 		    email = CASE WHEN COALESCE(email, '') = '' THEN $3 ELSE email END,
 		    updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		          username, display_name, bio, country_code, location_label, avatar_url,
-		          is_public, created_at, updated_at
-	`, userID, googleSub, emailAddress).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+		RETURNING `+userSelectCols,
+		userID, googleSub, emailAddress,
+	), &u)
 	if err != nil {
 		return User{}, mapLinkError(err)
 	}
@@ -260,17 +217,11 @@ func (s *PostgresUserStore) updateSingleColumn(ctx context.Context, column, user
 	query := fmt.Sprintf(`
 		UPDATE users SET %s = $2, updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, COALESCE(google_sub,''), COALESCE(email,''), COALESCE(phone,''),
-		          username, display_name, bio, country_code, location_label, avatar_url,
-		          is_public, created_at, updated_at
-	`, column)
+		RETURNING %s
+	`, column, userSelectCols)
 
 	var u User
-	err := s.pool.QueryRow(ctx, query, userID, value).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
-		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
-		&u.IsPublic, &u.CreatedAt, &u.UpdatedAt,
-	)
+	err := scanUserRow(s.pool.QueryRow(ctx, query, userID, value), &u)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return User{}, db.ErrNotFound
@@ -281,6 +232,7 @@ func (s *PostgresUserStore) updateSingleColumn(ctx context.Context, column, user
 		}
 		return User{}, err
 	}
+	u.HasGoogle = u.GoogleSub != ""
 	return u, nil
 }
 

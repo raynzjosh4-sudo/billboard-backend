@@ -78,7 +78,12 @@ func main() {
 		pgStatus.SetCounterFlusher(flusher)
 		pgComments.SetCounterFlusher(flusher)
 
-		userStore = profile.NewPostgresUserStore(pool)
+		pgUsers := profile.NewPostgresUserStore(pool)
+		if err := pgUsers.EnsureSettingsSchema(context.Background()); err != nil {
+			log.Error("user_settings_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
+		userStore = pgUsers
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = pgStatus
 		socialStore = pgSocial

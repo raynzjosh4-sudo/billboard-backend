@@ -34,6 +34,7 @@ type PublicProfile struct {
 	CountryCode    string `json:"country_code"`
 	LocationLabel  string `json:"location_label"`
 	IsPublic       bool   `json:"is_public"`
+	IsActive       bool   `json:"is_active"`
 	IsFollowing    bool   `json:"is_following"`
 	FollowersCount int    `json:"followers_count"`
 	FollowingCount int    `json:"following_count"`

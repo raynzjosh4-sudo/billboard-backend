@@ -57,6 +57,8 @@ func (h *RefreshSessionHandler) RotateSession(w http.ResponseWriter, r *http.Req
 		httpkit.WriteError(w, http.StatusUnauthorized, "user_not_found", "User account no longer exists")
 		return
 	}
+	_ = h.sessions.TouchSession(r.Context(), sess.ID, ExtractClientIP(r))
+	_ = h.users.TouchUserActivity(r.Context(), user.ID)
 
 	accessToken, err := h.tokens.SignAccessToken(user.ID, sess.ID, sess.DeviceID)
 	if err != nil {

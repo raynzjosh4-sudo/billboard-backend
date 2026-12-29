@@ -1,11 +1,14 @@
 package google
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
 
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
+	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -15,6 +18,8 @@ type GoogleSignInHandler struct {
 	sessions session.SessionStore
 	verifier *GoogleTokenVerifier
 	tokens   *session.JWTTokenManager
+	sender   platformemail.EmailSender
+	notifs   notifications.NotificationStore
 }
 
 func NewGoogleSignInHandler(
@@ -31,11 +36,17 @@ func NewGoogleSignInHandler(
 	}
 }
 
+func (h *GoogleSignInHandler) SetLoginAlerts(sender platformemail.EmailSender, notifs notifications.NotificationStore) {
+	h.sender = sender
+	h.notifs = notifs
+}
+
 func (h *GoogleSignInHandler) SignInWithGoogle(w http.ResponseWriter, r *http.Request) {
 	httpkit.DisableResponseCache(w)
 	var req struct {
-		IDToken  string `json:"id_token"`
-		DeviceID string `json:"device_id"`
+		IDToken    string `json:"id_token"`
+		DeviceID   string `json:"device_id"`
+		DeviceName string `json:"device_name"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
 		return
@@ -62,9 +73,11 @@ func (h *GoogleSignInHandler) SignInWithGoogle(w http.ResponseWriter, r *http.Re
 	if len(deviceID) > 128 {
 		deviceID = deviceID[:128]
 	}
+	deviceName := session.ExtractDeviceName(req.DeviceName, r)
+	ipAddr := session.ExtractClientIP(r)
 
 	expiresAt := time.Now().UTC().Add(h.tokens.RefreshTTL())
-	sess, err := h.sessions.CreateSession(r.Context(), user.ID, deviceID, refreshHash, expiresAt)
+	sess, err := h.sessions.CreateSessionWithMeta(r.Context(), user.ID, deviceID, deviceName, ipAddr, refreshHash, expiresAt)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "session_error", "Could not create session")
 		return
@@ -75,6 +88,16 @@ func (h *GoogleSignInHandler) SignInWithGoogle(w http.ResponseWriter, r *http.Re
 		httpkit.WriteError(w, http.StatusInternalServerError, "token_error", "Could not sign access token")
 		return
 	}
+	var emitInApp func(context.Context, string, string, string) error
+	if h.notifs != nil {
+		store := h.notifs
+		emitInApp = func(ctx context.Context, uid, title, body string) error {
+			return store.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: uid, ActorID: uid, Type: "login_alert", Title: title, Body: body,
+			})
+		}
+	}
+	session.DispatchLoginAlertAsync(h.sender, emitInApp, user, isNew, "Google", deviceName, ipAddr)
 
 	httpkit.WriteJSON(w, http.StatusOK, session.AuthResponse{
 		User: user,

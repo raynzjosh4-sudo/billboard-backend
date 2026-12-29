@@ -58,7 +58,7 @@ func uuidOrNil(raw string) any {
 }
 
 func (s *PostgresNotificationStore) EmitNotification(ctx context.Context, in EmitInput) error {
-	if in.RecipientID == "" || in.RecipientID == in.ActorID {
+	if in.RecipientID == "" || (in.RecipientID == in.ActorID && in.Type != "login_alert") {
 		return nil
 	}
 	if _, err := uuid.Parse(in.RecipientID); err != nil {
@@ -187,5 +187,22 @@ func (s *PostgresNotificationStore) MarkAllRead(ctx context.Context, recipientID
 	_, err := s.pool.Exec(ctx, `
 		UPDATE notifications SET is_read = TRUE
 		WHERE recipient_id = $1 AND is_read = FALSE`, recipientID)
+	return err
+}
+
+func (s *PostgresNotificationStore) DeleteNotification(ctx context.Context, recipientID, notifID string) error {
+	if _, err := uuid.Parse(notifID); err != nil {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM notifications
+		WHERE id = $1 AND recipient_id = $2`, notifID, recipientID)
+	return err
+}
+
+func (s *PostgresNotificationStore) ClearAllNotifications(ctx context.Context, recipientID string) error {
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM notifications
+		WHERE recipient_id = $1`, recipientID)
 	return err
 }

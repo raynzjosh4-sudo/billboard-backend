@@ -48,16 +48,21 @@ func (s *MemoryUserStore) UpsertGoogleUser(_ context.Context, id GoogleIdentity)
 	now := time.Now().UTC()
 	username := s.uniqueUsernameLocked(db.DeriveUsernameFromEmail(id.Email))
 	user := User{
-		ID:          uuid.NewString(),
-		GoogleSub:   id.Sub,
-		HasGoogle:   true,
-		Email:       id.Email,
-		Username:    username,
-		DisplayName: id.DisplayName,
-		AvatarURL:   id.AvatarURL,
-		IsPublic:    true,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:                 uuid.NewString(),
+		GoogleSub:          id.Sub,
+		HasGoogle:          true,
+		Email:              id.Email,
+		Username:           username,
+		DisplayName:        id.DisplayName,
+		AvatarURL:          id.AvatarURL,
+		IsPublic:           true,
+		DefaultAudience:    "public",
+		AllowComments:      true,
+		AllowReactions:     true,
+		ShowLocation:       true,
+		LoginAlertsEnabled: true,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	s.usersByID[user.ID] = user
 	s.usersBySub[id.Sub] = user.ID
@@ -77,13 +82,18 @@ func (s *MemoryUserStore) UpsertEmailUser(_ context.Context, emailAddress, displ
 	now := time.Now().UTC()
 	username := s.uniqueUsernameLocked(db.DeriveUsernameFromEmail(emailAddress))
 	user := User{
-		ID:          uuid.NewString(),
-		Email:       emailAddress,
-		Username:    username,
-		DisplayName: displayName,
-		IsPublic:    true,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:                 uuid.NewString(),
+		Email:              emailAddress,
+		Username:           username,
+		DisplayName:        displayName,
+		IsPublic:           true,
+		DefaultAudience:    "public",
+		AllowComments:      true,
+		AllowReactions:     true,
+		ShowLocation:       true,
+		LoginAlertsEnabled: true,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	s.usersByID[user.ID] = user
 	s.usersByEmail[emailAddress] = user.ID
@@ -105,14 +115,19 @@ func (s *MemoryUserStore) UpsertPhoneUser(_ context.Context, phoneE164, countryC
 	now := time.Now().UTC()
 	username := s.uniqueUsernameLocked(baseHandle)
 	user := User{
-		ID:          uuid.NewString(),
-		Phone:       phoneE164,
-		Username:    username,
-		DisplayName: displayName,
-		CountryCode: countryCode,
-		IsPublic:    true,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:                 uuid.NewString(),
+		Phone:              phoneE164,
+		Username:           username,
+		DisplayName:        displayName,
+		CountryCode:        countryCode,
+		IsPublic:           true,
+		DefaultAudience:    "public",
+		AllowComments:      true,
+		AllowReactions:     true,
+		ShowLocation:       true,
+		LoginAlertsEnabled: true,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	s.usersByID[user.ID] = user
 	s.usersByPhone[phoneE164] = user.ID
@@ -168,6 +183,24 @@ func (s *MemoryUserStore) UpdateUserLocation(_ context.Context, userID, location
 
 func (s *MemoryUserStore) UpdateUserAvatar(_ context.Context, userID, avatarURL string) (User, error) {
 	return s.updateField(userID, func(u *User) { u.AvatarURL = avatarURL })
+}
+
+func (s *MemoryUserStore) UpdateUserPrivacySettings(_ context.Context, userID string, in PrivacySettingsInput) (User, error) {
+	return s.updateField(userID, func(u *User) {
+		u.IsPublic = in.IsPublic
+		u.DefaultAudience = in.DefaultAudience
+		u.AllowComments = in.AllowComments
+		u.AllowReactions = in.AllowReactions
+		u.ShowLocation = in.ShowLocation
+	})
+}
+
+func (s *MemoryUserStore) UpdateLoginAlerts(_ context.Context, userID string, enabled bool) (User, error) {
+	return s.updateField(userID, func(u *User) { u.LoginAlertsEnabled = enabled })
+}
+
+func (s *MemoryUserStore) TouchUserActivity(_ context.Context, _ string) error {
+	return nil
 }
 
 func (s *MemoryUserStore) LinkGoogleToUser(_ context.Context, userID, googleSub, emailAddress string) (User, error) {

@@ -1,0 +1,201 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	emailauth "billboard-backent/api/internal/auth/email"
+	"billboard-backent/api/internal/auth/google"
+	phoneauth "billboard-backent/api/internal/auth/phone"
+	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
+	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/storage"
+	statusmodel "billboard-backent/api/internal/status/model"
+	"billboard-backent/api/internal/user/profile"
+)
+
+func buildProductionFeaturesTestRouter(sender *fakeEmailSender, notifStore notifications.NotificationStore) http.Handler {
+	cfg := config.Config{
+		Env:                 "development",
+		DevMemoryDB:         true,
+		DevAllowMockGoogle:  true,
+		JWTSecret:           "unit-test-secret-key-at-least-32-chars",
+		AccessTokenTTL:      15 * time.Minute,
+		RefreshTokenTTL:     24 * time.Hour,
+		RequestTimeout:      10 * time.Second,
+		GlobalRatePerMinute: 300,
+		AuthRatePerMinute:   60,
+	}
+	return BuildHTTPRouter(RouterDependencies{
+		Config:         cfg,
+		Users:          profile.NewMemoryUserStore(),
+		Sessions:       session.NewMemorySessionStore(),
+		Statuses:       statusmodel.NewMemoryStatusStore(),
+		Notifications:  notifStore,
+		EmailOTPs:      emailauth.NewMemoryEmailOTPStore(),
+		PhoneOTPs:      phoneauth.NewMemoryPhoneOTPStore(),
+		Tokens:         session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL),
+		GoogleVerifier: google.NewGoogleTokenVerifier("", true),
+		EmailSender:    sender,
+		R2Presigner:    storage.NewR2Presigner("acct", "key", "secret", "billboard-media", "https://media.billboard.app"),
+	})
+}
+
+func TestPrivacySettingsLoginAlertsSessionsAccountDataAndNotifDeletion(t *testing.T) {
+	sender := &fakeEmailSender{}
+	notifStore := notifications.NewMemoryNotificationStore()
+	srv := buildProductionFeaturesTestRouter(sender, notifStore)
+
+	// 1. First Google sign-in creates account (no login alert for brand-new user).
+	signIn1 := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/auth/google",
+		bytes.NewBufferString(`{"id_token":"mock:alerts@billboard.app:Alert Tester","device_id":"dev-1","device_name":"Pixel 9 Pro"}`),
+	)
+	signIn1.Header.Set("X-Forwarded-For", "197.157.1.2")
+	rec1 := httptest.NewRecorder()
+	srv.ServeHTTP(rec1, signIn1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("expected 200 on first sign-in, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+	var auth1 session.AuthResponse
+	_ = json.Unmarshal(rec1.Body.Bytes(), &auth1)
+
+	// 2. Returning Google sign-in from second device triggers email + login_alert notification.
+	signIn2 := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/auth/google",
+		bytes.NewBufferString(`{"id_token":"mock:alerts@billboard.app:Alert Tester","device_id":"dev-2","device_name":"Galaxy S24"}`),
+	)
+	signIn2.Header.Set("X-Forwarded-For", "41.210.10.5")
+	rec2 := httptest.NewRecorder()
+	srv.ServeHTTP(rec2, signIn2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 on second sign-in, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var auth2 session.AuthResponse
+	_ = json.Unmarshal(rec2.Body.Bytes(), &auth2)
+
+	sent := sender.waitCount(1)
+	if len(sent) < 1 {
+		t.Fatalf("expected login alert email to be sent on returning login")
+	}
+
+	// Poll /v1/me/notifications until async login_alert arrives, then test DELETE one & clear all.
+	var notifID string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		nReq := httptest.NewRequest(http.MethodGet, "/v1/me/notifications", nil)
+		nReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+		nRec := httptest.NewRecorder()
+		srv.ServeHTTP(nRec, nReq)
+		if nRec.Code == http.StatusOK {
+			var payload struct {
+				Notifications []notifications.Notification `json:"notifications"`
+			}
+			_ = json.Unmarshal(nRec.Body.Bytes(), &payload)
+			if len(payload.Notifications) > 0 {
+				notifID = payload.Notifications[0].ID
+				if payload.Notifications[0].Type != "login_alert" {
+					t.Fatalf("expected login_alert notification type, got %s", payload.Notifications[0].Type)
+				}
+				break
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if notifID == "" {
+		t.Fatal("expected async login_alert notification in /v1/me/notifications")
+	}
+
+	delReq := httptest.NewRequest(http.MethodDelete, "/v1/me/notifications/"+notifID, nil)
+	delReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	delRec := httptest.NewRecorder()
+	srv.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting notification, got %d: %s", delRec.Code, delRec.Body.String())
+	}
+
+	// Re-emit via ClearAll check
+	clearReq := httptest.NewRequest(http.MethodDelete, "/v1/me/notifications", nil)
+	clearReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	clearRec := httptest.NewRecorder()
+	srv.ServeHTTP(clearRec, clearReq)
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 clearing notifications, got %d: %s", clearRec.Code, clearRec.Body.String())
+	}
+
+	// 3. Privacy settings update + persistence on /v1/me.
+	privReq := httptest.NewRequest(
+		http.MethodPatch,
+		"/v1/me/privacy",
+		bytes.NewBufferString(`{"is_public":false,"default_audience":"close_friends","allow_comments":false,"allow_reactions":true,"show_location":false}`),
+	)
+	privReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	privRec := httptest.NewRecorder()
+	srv.ServeHTTP(privRec, privReq)
+	if privRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 updating privacy, got %d: %s", privRec.Code, privRec.Body.String())
+	}
+	var privResp struct {
+		User profile.User `json:"user"`
+	}
+	_ = json.Unmarshal(privRec.Body.Bytes(), &privResp)
+	if privResp.User.IsPublic || privResp.User.DefaultAudience != "close_friends" || privResp.User.AllowComments || privResp.User.ShowLocation {
+		t.Fatalf("privacy fields not persisted accurately: %+v", privResp.User)
+	}
+
+	// 4. Disable login alerts and verify /v1/me/sessions lists 2 active devices + revokes other.
+	laReq := httptest.NewRequest(http.MethodPatch, "/v1/me/security/login-alerts", bytes.NewBufferString(`{"enabled":false}`))
+	laReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	laRec := httptest.NewRecorder()
+	srv.ServeHTTP(laRec, laReq)
+	if laRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 toggling login alerts, got %d: %s", laRec.Code, laRec.Body.String())
+	}
+
+	sessReq := httptest.NewRequest(http.MethodGet, "/v1/me/sessions", nil)
+	sessReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	sessRec := httptest.NewRecorder()
+	srv.ServeHTTP(sessRec, sessReq)
+	if sessRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 listing sessions, got %d: %s", sessRec.Code, sessRec.Body.String())
+	}
+	var sessResp struct {
+		Sessions []session.SessionInfo `json:"sessions"`
+	}
+	_ = json.Unmarshal(sessRec.Body.Bytes(), &sessResp)
+	if len(sessResp.Sessions) != 2 {
+		t.Fatalf("expected 2 active sessions, got %d", len(sessResp.Sessions))
+	}
+
+	revokeOthersReq := httptest.NewRequest(http.MethodPost, "/v1/me/sessions/revoke-others", nil)
+	revokeOthersReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	revokeOthersRec := httptest.NewRecorder()
+	srv.ServeHTTP(revokeOthersRec, revokeOthersReq)
+	if revokeOthersRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 revoking other sessions, got %d", revokeOthersRec.Code)
+	}
+
+	// 5. Account data export & presence heartbeat.
+	exportReq := httptest.NewRequest(http.MethodGet, "/v1/me/account-data", nil)
+	exportReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	exportRec := httptest.NewRecorder()
+	srv.ServeHTTP(exportRec, exportReq)
+	if exportRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 exporting account data, got %d: %s", exportRec.Code, exportRec.Body.String())
+	}
+
+	presReq := httptest.NewRequest(http.MethodPost, "/v1/me/presence", nil)
+	presReq.Header.Set("Authorization", "Bearer "+auth2.Tokens.AccessToken)
+	presRec := httptest.NewRecorder()
+	srv.ServeHTTP(presRec, presReq)
+	if presRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on presence heartbeat, got %d: %s", presRec.Code, presRec.Body.String())
+	}
+}

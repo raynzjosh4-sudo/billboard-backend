@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/db"
 	platformemail "billboard-backent/api/internal/platform/email"
 	"billboard-backent/api/internal/platform/httpkit"
@@ -21,6 +22,7 @@ type VerifyEmailCodeHandler struct {
 	sessions session.SessionStore
 	tokens   *session.JWTTokenManager
 	sender   platformemail.EmailSender
+	notifs   notifications.NotificationStore
 }
 
 func NewVerifyEmailCodeHandler(
@@ -39,13 +41,18 @@ func NewVerifyEmailCodeHandler(
 	}
 }
 
+func (h *VerifyEmailCodeHandler) SetNotificationsStore(store notifications.NotificationStore) {
+	h.notifs = store
+}
+
 func (h *VerifyEmailCodeHandler) VerifyEmailCode(w http.ResponseWriter, r *http.Request) {
 	httpkit.DisableResponseCache(w)
 	var req struct {
-		Email    string `json:"email"`
-		Code     string `json:"code"`
-		Purpose  string `json:"purpose"`
-		DeviceID string `json:"device_id"`
+		Email      string `json:"email"`
+		Code       string `json:"code"`
+		Purpose    string `json:"purpose"`
+		DeviceID   string `json:"device_id"`
+		DeviceName string `json:"device_name"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
 		return
@@ -110,9 +117,11 @@ func (h *VerifyEmailCodeHandler) VerifyEmailCode(w http.ResponseWriter, r *http.
 	if len(deviceID) > 128 {
 		deviceID = deviceID[:128]
 	}
+	deviceName := session.ExtractDeviceName(req.DeviceName, r)
+	ipAddr := session.ExtractClientIP(r)
 
 	expiresAt := time.Now().UTC().Add(h.tokens.RefreshTTL())
-	sess, err := h.sessions.CreateSession(r.Context(), user.ID, deviceID, refreshHash, expiresAt)
+	sess, err := h.sessions.CreateSessionWithMeta(r.Context(), user.ID, deviceID, deviceName, ipAddr, refreshHash, expiresAt)
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "session_error", "Could not create session")
 		return
@@ -128,6 +137,16 @@ func (h *VerifyEmailCodeHandler) VerifyEmailCode(w http.ResponseWriter, r *http.
 	if isNew && h.sender != nil {
 		go sendWelcomeEmailAsync(h.sender, emailAddr, user.DisplayName)
 	}
+	var emitInApp func(context.Context, string, string, string) error
+	if h.notifs != nil {
+		store := h.notifs
+		emitInApp = func(ctx context.Context, uid, title, body string) error {
+			return store.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: uid, ActorID: uid, Type: "login_alert", Title: title, Body: body,
+			})
+		}
+	}
+	session.DispatchLoginAlertAsync(h.sender, emitInApp, user, isNew, "Email code", deviceName, ipAddr)
 
 	httpkit.WriteJSON(w, http.StatusOK, session.AuthResponse{
 		User: user,

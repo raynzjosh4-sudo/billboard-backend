@@ -87,6 +87,35 @@ func (h *NotificationHandler) MarkAllRead(w http.ResponseWriter, r *http.Request
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"read_all": true})
 }
 
+func (h *NotificationHandler) DeleteOne(w http.ResponseWriter, r *http.Request) {
+	userID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	notifID := strings.TrimSpace(chi.URLParam(r, "notifID"))
+	if notifID == "" {
+		httpkit.WriteError(w, http.StatusBadRequest, "missing_id", "Notification ID is required")
+		return
+	}
+	if err := h.store.DeleteNotification(r.Context(), userID, notifID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not delete notification")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
+func (h *NotificationHandler) ClearAll(w http.ResponseWriter, r *http.Request) {
+	userID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.store.ClearAllNotifications(r.Context(), userID); err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not clear notifications")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"cleared": true})
+}
+
 func parseBoundedInt(r *http.Request, key string, fallback, minVal, maxVal int) int {
 	raw := strings.TrimSpace(r.URL.Query().Get(key))
 	if raw == "" {

@@ -1,0 +1,14 @@
+-- Billboard Migration 011: Status Privacy Settings, Login Alerts, Presence & Session Metadata
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS login_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS default_audience     TEXT NOT NULL DEFAULT 'public',
+    ADD COLUMN IF NOT EXISTS allow_comments       BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS allow_reactions      BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS show_location        BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS last_active_at       TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS device_name  TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS ip_address   TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();

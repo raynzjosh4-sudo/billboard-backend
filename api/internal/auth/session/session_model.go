@@ -11,10 +11,24 @@ type Session struct {
 	ID               string
 	UserID           string
 	DeviceID         string
+	DeviceName       string
+	IPAddress        string
 	RefreshTokenHash string
+	LastSeenAt       time.Time
 	ExpiresAt        time.Time
 	RevokedAt        *time.Time
 	CreatedAt        time.Time
+}
+
+type SessionInfo struct {
+	ID         string    `json:"id"`
+	DeviceID   string    `json:"device_id"`
+	DeviceName string    `json:"device_name"`
+	IPAddress  string    `json:"ip_address"`
+	IsCurrent  bool      `json:"is_current"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
 }
 
 type AuthTokens struct {
