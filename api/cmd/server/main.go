@@ -8,6 +8,7 @@ import (
 	"billboard-backent/api/internal/auth/google"
 	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/counters"
 	"billboard-backent/api/internal/platform/db"
@@ -39,9 +40,10 @@ func main() {
 		statusStore  statusmodel.StatusStore
 		socialStore  social.SocialStore
 		feedStore    statusfeed.FeedStore
-		commentStore statuscomments.CommentStore
+		commentStore  statuscomments.CommentStore
 		activityStore statusactivity.ActivityStore
-		otpStore     emailauth.EmailOTPStore
+		notifStore    notifications.NotificationStore
+		otpStore      emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
 		flusher      *counters.CounterFlusher
 		pingDB       func(ctx context.Context) error
@@ -62,6 +64,13 @@ func main() {
 			log.Error("comments_schema_init_failed", "error", err.Error())
 			os.Exit(1)
 		}
+		pgNotifs := notifications.NewPostgresNotificationStore(pool)
+		if err := pgNotifs.EnsureNotificationsSchema(context.Background()); err != nil {
+			log.Error("notifications_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
+		pgFeed.SetNotificationsStore(pgNotifs)
+		pgComments.SetNotificationsStore(pgNotifs)
 		pgActivity := statusactivity.NewPostgresActivityStore(pool)
 		flusher = counters.NewCounterFlusher(counters.NewPostgresCounterWriter(pool), log, counters.DefaultFlushInterval)
 		pgSocial.SetCounterFlusher(flusher)
@@ -76,6 +85,7 @@ func main() {
 		feedStore = pgFeed
 		commentStore = pgComments
 		activityStore = pgActivity
+		notifStore = pgNotifs
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -89,6 +99,7 @@ func main() {
 		feedStore = statusfeed.NewMemoryFeedStore()
 		commentStore = statuscomments.NewMemoryCommentStore()
 		activityStore = statusactivity.NewMemoryActivityStore()
+		notifStore = notifications.NewMemoryNotificationStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
 		closeDB = func() {}
@@ -139,6 +150,7 @@ func main() {
 		Feed:           feedStore,
 		Comments:       commentStore,
 		Activity:       activityStore,
+		Notifications:  notifStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,
 		Tokens:         tokens,

@@ -13,6 +13,7 @@ import (
 	"billboard-backent/api/internal/bells"
 	"billboard-backent/api/internal/contacts"
 	"billboard-backent/api/internal/help"
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/counters"
 	platformemail "billboard-backent/api/internal/platform/email"
@@ -53,6 +54,7 @@ type RouterDependencies struct {
 	Feed           statusfeed.FeedStore
 	Comments       statuscomments.CommentStore
 	Activity       statusactivity.ActivityStore
+	Notifications  notifications.NotificationStore
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
 	Tokens         *session.JWTTokenManager
@@ -168,11 +170,18 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	if activityStore == nil {
 		activityStore = statusactivity.NewMemoryActivityStore()
 	}
+	notifStore := deps.Notifications
+	if notifStore == nil {
+		notifStore = notifications.NewMemoryNotificationStore()
+	}
 	contactSync := contacts.NewContactSyncHandler(socialStore)
 	socialActions := social.NewSocialActionHandler(socialStore, deps.Users)
+	socialActions.SetNotificationsStore(notifStore)
+	createBell.SetNotificationsStore(notifStore)
 	statusFeed := statusfeed.NewStatusFeedHandler(feedStore, socialStore, deps.Users)
 	commentHandler := statuscomments.NewCommentHandler(commentStore)
 	activityHandler := statusactivity.NewActivityHandler(activityStore)
+	notifHandler := notifications.NewNotificationHandler(notifStore)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
 	if deps.CounterFlusher != nil {
@@ -255,6 +264,10 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Post("/comments/{commentID}/report", commentHandler.ReportComment)
 			protected.Get("/statuses/{statusID}/activity", activityHandler.GetStatusActivity)
 			protected.Get("/me/statuses/viewers", activityHandler.GetMyActiveViewers)
+			protected.Get("/me/notifications", notifHandler.ListMyNotifications)
+			protected.Get("/me/notifications/unread-count", notifHandler.GetUnreadCount)
+			protected.Post("/me/notifications/read-all", notifHandler.MarkAllRead)
+			protected.Post("/me/notifications/{notifID}/read", notifHandler.MarkRead)
 		})
 	})
 

@@ -161,3 +161,44 @@ func TestCommentsLifecycleMemoryStore(t *testing.T) {
 		t.Fatalf("DELETE root cascade failed: %d %s", delRec.Code, delRec.Body.String())
 	}
 }
+
+func TestNotificationsRoutesMemoryStore(t *testing.T) {
+	mgr := session.NewJWTTokenManager("test-secret-key-at-least-32-chars!!", time.Hour, 24*time.Hour)
+	token1, err := mgr.SignAccessToken("user-1", "session-1", "dev-1")
+	if err != nil {
+		t.Fatalf("issue token1: %v", err)
+	}
+	router := BuildHTTPRouter(RouterDependencies{
+		Config: config.Config{
+			Port:                "8080",
+			RequestTimeout:      10 * time.Second,
+			GlobalRatePerMinute: 100,
+			AuthRatePerMinute:   50,
+		},
+		Tokens: mgr,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/me/notifications?limit=20&offset=0", nil)
+	req.Header.Set("Authorization", "Bearer "+token1)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"unread_count":0`) {
+		t.Fatalf("GET notifications failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	cntReq := httptest.NewRequest(http.MethodGet, "/v1/me/notifications/unread-count", nil)
+	cntReq.Header.Set("Authorization", "Bearer "+token1)
+	cntRec := httptest.NewRecorder()
+	router.ServeHTTP(cntRec, cntReq)
+	if cntRec.Code != http.StatusOK || !strings.Contains(cntRec.Body.String(), `"unread_count":0`) {
+		t.Fatalf("GET unread-count failed: %d %s", cntRec.Code, cntRec.Body.String())
+	}
+
+	readAllReq := httptest.NewRequest(http.MethodPost, "/v1/me/notifications/read-all", nil)
+	readAllReq.Header.Set("Authorization", "Bearer "+token1)
+	readAllRec := httptest.NewRecorder()
+	router.ServeHTTP(readAllRec, readAllReq)
+	if readAllRec.Code != http.StatusOK || !strings.Contains(readAllRec.Body.String(), `"read_all":true`) {
+		t.Fatalf("POST read-all failed: %d %s", readAllRec.Code, readAllRec.Body.String())
+	}
+}

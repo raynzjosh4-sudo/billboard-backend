@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/user/profile"
 	"github.com/go-chi/chi/v5"
@@ -14,12 +15,17 @@ import (
 )
 
 type SocialActionHandler struct {
-	store SocialStore
-	users profile.UserStore
+	store  SocialStore
+	users  profile.UserStore
+	notifs notifications.NotificationStore
 }
 
 func NewSocialActionHandler(store SocialStore, users profile.UserStore) *SocialActionHandler {
 	return &SocialActionHandler{store: store, users: users}
+}
+
+func (h *SocialActionHandler) SetNotificationsStore(store notifications.NotificationStore) {
+	h.notifs = store
 }
 
 func (h *SocialActionHandler) FollowUser(w http.ResponseWriter, r *http.Request) {
@@ -35,6 +41,14 @@ func (h *SocialActionHandler) FollowUser(w http.ResponseWriter, r *http.Request)
 	if err := h.store.FollowUser(r.Context(), viewerID, targetID); err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not follow user")
 		return
+	}
+	if h.notifs != nil {
+		_ = h.notifs.EmitNotification(r.Context(), notifications.EmitInput{
+			RecipientID: targetID,
+			ActorID:     viewerID,
+			Type:        "follow",
+			Body:        "started following you",
+		})
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"following": true, "user_id": targetID})
 }

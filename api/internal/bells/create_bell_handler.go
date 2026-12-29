@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/httpkit"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -12,11 +13,16 @@ import (
 type CreateBellHandler struct {
 	users         profile.UserStore
 	erlang        *ErlangBellClient
+	notifs        notifications.NotificationStore
 	onStatusReply func(statusID string)
 }
 
 func (h *CreateBellHandler) SetOnStatusReply(fn func(statusID string)) {
 	h.onStatusReply = fn
+}
+
+func (h *CreateBellHandler) SetNotificationsStore(store notifications.NotificationStore) {
+	h.notifs = store
 }
 
 func NewCreateBellHandler(users profile.UserStore, erlang *ErlangBellClient) *CreateBellHandler {
@@ -82,6 +88,20 @@ func (h *CreateBellHandler) CreateBell(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Kind == "status_reply" && req.LinkedStatusID != "" && h.onStatusReply != nil {
 		h.onStatusReply(req.LinkedStatusID)
+	}
+	if h.notifs != nil {
+		notifType := "bell"
+		if req.Kind == "status_reply" {
+			notifType = "status_reply"
+		}
+		_ = h.notifs.EmitNotification(r.Context(), notifications.EmitInput{
+			RecipientID: recipient.ID,
+			ActorID:     sender.ID,
+			Type:        notifType,
+			StatusID:    req.LinkedStatusID,
+			BellID:      created.ID,
+			Body:        req.Note,
+		})
 	}
 	httpkit.WriteJSON(w, http.StatusCreated, map[string]any{"bell": created})
 }

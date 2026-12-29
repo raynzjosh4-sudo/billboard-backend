@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/counters"
 	"billboard-backent/api/internal/platform/db"
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 type PostgresCommentStore struct {
 	pool    *pgxpool.Pool
 	flusher *counters.CounterFlusher
+	notifs  notifications.NotificationStore
 }
 
 func NewPostgresCommentStore(pool *pgxpool.Pool) *PostgresCommentStore {
@@ -22,6 +24,10 @@ func NewPostgresCommentStore(pool *pgxpool.Pool) *PostgresCommentStore {
 
 func (s *PostgresCommentStore) SetCounterFlusher(flusher *counters.CounterFlusher) {
 	s.flusher = flusher
+}
+
+func (s *PostgresCommentStore) SetNotificationsStore(store notifications.NotificationStore) {
+	s.notifs = store
 }
 
 const commentSelectCols = `
@@ -141,7 +147,7 @@ func (s *PostgresCommentStore) CreateComment(
 	}
 
 	var parentArg, rootArg any
-	var replyName, replyBody string
+	var replyName, replyBody, parentAuthorID string
 	if parentCommentID != "" {
 		if _, err := uuid.Parse(parentCommentID); err != nil {
 			return Comment{}, 0, db.ErrNotFound
@@ -149,11 +155,12 @@ func (s *PostgresCommentStore) CreateComment(
 		var rootID string
 		err := s.pool.QueryRow(ctx, `
 			SELECT COALESCE(c.root_comment_id, c.id)::text,
+			       c.author_id::text,
 			       COALESCE(NULLIF(u.display_name, ''), '@' || u.username),
 			       LEFT(c.body, 120)
 			FROM status_comments c
 			JOIN users u ON u.id = c.author_id
-			WHERE c.id = $1 AND c.status_id = $2`, parentCommentID, statusID).Scan(&rootID, &replyName, &replyBody)
+			WHERE c.id = $1 AND c.status_id = $2`, parentCommentID, statusID).Scan(&rootID, &parentAuthorID, &replyName, &replyBody)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Comment{}, 0, db.ErrNotFound
 		}
@@ -184,6 +191,28 @@ func (s *PostgresCommentStore) CreateComment(
 		_, _ = s.pool.Exec(ctx, `
 			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
 			VALUES ($1, $2, 'comment', $3)`, statusID, authorID, body)
+	}
+	if s.notifs != nil {
+		if parentAuthorID != "" && parentAuthorID != authorID {
+			_ = s.notifs.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: parentAuthorID,
+				ActorID:     authorID,
+				Type:        "comment_reply",
+				StatusID:    statusID,
+				CommentID:   newID,
+				Body:        body,
+			})
+		}
+		if ownerID != authorID && ownerID != parentAuthorID {
+			_ = s.notifs.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: ownerID,
+				ActorID:     authorID,
+				Type:        "comment",
+				StatusID:    statusID,
+				CommentID:   newID,
+				Body:        body,
+			})
+		}
 	}
 	total := s.recomputeStatusCommentsCount(ctx, statusID)
 	return c, total, nil
@@ -227,10 +256,11 @@ func (s *PostgresCommentStore) SetCommentLiked(ctx context.Context, userID, comm
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var statusOwnerID string
+	var statusOwnerID, commentAuthorID, statusID, commentBody string
 	err = tx.QueryRow(ctx, `
-		SELECT st.user_id::text FROM status_comments c
-		JOIN statuses st ON st.id = c.status_id WHERE c.id = $1`, commentID).Scan(&statusOwnerID)
+		SELECT st.user_id::text, c.author_id::text, c.status_id::text, LEFT(c.body, 120)
+		FROM status_comments c
+		JOIN statuses st ON st.id = c.status_id WHERE c.id = $1`, commentID).Scan(&statusOwnerID, &commentAuthorID, &statusID, &commentBody)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, db.ErrNotFound
 	}
@@ -278,7 +308,21 @@ func (s *PostgresCommentStore) SetCommentLiked(ctx context.Context, userID, comm
 	if err != nil {
 		return 0, false, err
 	}
-	return likesCount, likedByCreator, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return 0, false, err
+	}
+	if like && s.notifs != nil && commentAuthorID != userID {
+		_ = s.notifs.EmitNotification(ctx, notifications.EmitInput{
+			RecipientID: commentAuthorID,
+			ActorID:     userID,
+			Type:        "comment_like",
+			StatusID:    statusID,
+			CommentID:   commentID,
+			Body:        commentBody,
+			Emoji:       "❤️",
+		})
+	}
+	return likesCount, likedByCreator, nil
 }
 
 func (s *PostgresCommentStore) SetCommentPinned(ctx context.Context, requesterID, commentID string, pin bool) error {

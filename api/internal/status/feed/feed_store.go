@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/counters"
 	statusmodel "billboard-backent/api/internal/status/model"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,6 +61,7 @@ func (s *MemoryFeedStore) RecordSignal(_ context.Context, _, _, _, _ string) err
 type PostgresFeedStore struct {
 	pool    *pgxpool.Pool
 	flusher *counters.CounterFlusher
+	notifs  notifications.NotificationStore
 }
 
 func NewPostgresFeedStore(pool *pgxpool.Pool) *PostgresFeedStore {
@@ -67,6 +70,10 @@ func NewPostgresFeedStore(pool *pgxpool.Pool) *PostgresFeedStore {
 
 func (s *PostgresFeedStore) SetCounterFlusher(flusher *counters.CounterFlusher) {
 	s.flusher = flusher
+}
+
+func (s *PostgresFeedStore) SetNotificationsStore(store notifications.NotificationStore) {
+	s.notifs = store
 }
 
 func (s *PostgresFeedStore) ListFeedGroups(
@@ -240,8 +247,11 @@ func (s *PostgresFeedStore) ListFeedGroups(
 }
 
 func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID, action, reason string) error {
+	if _, err := uuid.Parse(statusID); err != nil {
+		return nil
+	}
+	var ownerID string
 	if action != "not_interested" && action != "show_fewer" && action != "report" {
-		var ownerID string
 		if err := s.pool.QueryRow(ctx, `SELECT user_id::text FROM statuses WHERE id = $1`, statusID).Scan(&ownerID); err != nil {
 			return nil
 		}
@@ -269,15 +279,36 @@ func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID
 		}
 		return nil
 	case "reaction":
-		tag, err := s.pool.Exec(ctx, `
-			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
-			SELECT $1, $2, 'reaction', ''
-			WHERE NOT EXISTS (
-				SELECT 1 FROM status_activity
-				WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'
-			)`, statusID, viewerID)
-		if err == nil && tag.RowsAffected() > 0 && s.flusher != nil {
-			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reactions: 1})
+		emoji := strings.TrimSpace(reason)
+		if r := []rune(emoji); len(r) > 16 {
+			emoji = string(r[:16])
+		}
+		if emoji == "" {
+			emoji = "❤️"
+		}
+		// Update existing reaction emoji in place so switching emojis never double-counts reactions_count.
+		updTag, updErr := s.pool.Exec(ctx, `
+			UPDATE status_activity
+			SET detail_text = $3, created_at = NOW()
+			WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'`,
+			statusID, viewerID, emoji)
+		if updErr == nil && updTag.RowsAffected() == 0 {
+			_, err := s.pool.Exec(ctx, `
+				INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
+				VALUES ($1, $2, 'reaction', $3)`, statusID, viewerID, emoji)
+			if err == nil && s.flusher != nil {
+				s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Reactions: 1})
+			}
+		}
+		if s.notifs != nil && ownerID != "" && ownerID != viewerID {
+			_ = s.notifs.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: ownerID,
+				ActorID:     viewerID,
+				Type:        "status_reaction",
+				StatusID:    statusID,
+				Body:        "reacted " + emoji + " to your status",
+				Emoji:       emoji,
+			})
 		}
 		return nil
 	case "unreaction":
