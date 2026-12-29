@@ -100,7 +100,12 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		       st.processing_state, st.dominant_color, st.media_width, st.media_height, st.duration_ms,
 		       st.audience, st.poll_scope, st.location_label, st.meta_json, st.media_items_json,
 		       st.status_state,
-		       COALESCE(sc.views_count, st.views_count, 0),
+		       COALESCE(
+		           NULLIF(sc.unique_viewers_count, 0),
+		           (SELECT COUNT(DISTINCT sa.actor_id)::int FROM status_activity sa
+		            WHERE sa.status_id = st.id AND sa.action_type = 'view' AND sa.actor_id <> st.user_id),
+		           0
+		       ),
 		       COALESCE(sc.reactions_count, st.reactions_count, 0),
 		       COALESCE(sc.comments_count, st.comments_count, 0),
 		       COALESCE(sc.shares_count, 0),
@@ -175,7 +180,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		}
 		if s.flusher != nil {
 			d := s.flusher.PendingStatusDelta(item.ID)
-			item.ViewsCount = max(0, item.ViewsCount+int(d.Views))
+			item.ViewsCount = max(0, item.ViewsCount+int(d.UniqueViewers))
 			item.ReactionsCount = max(0, item.ReactionsCount+int(d.Reactions))
 			item.CommentsCount = max(0, item.CommentsCount+int(d.Comments))
 			item.SharesCount = max(0, item.SharesCount+int(d.Shares))
@@ -286,13 +291,25 @@ func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID
 		if emoji == "" {
 			emoji = "❤️"
 		}
-		// Update existing reaction emoji in place so switching emojis never double-counts reactions_count.
-		updTag, updErr := s.pool.Exec(ctx, `
-			UPDATE status_activity
-			SET detail_text = $3, created_at = NOW()
-			WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'`,
-			statusID, viewerID, emoji)
-		if updErr == nil && updTag.RowsAffected() == 0 {
+		var existingEmojis string
+		selErr := s.pool.QueryRow(ctx, `
+			SELECT COALESCE(detail_text, '')
+			FROM status_activity
+			WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'
+			LIMIT 1`, statusID, viewerID).Scan(&existingEmojis)
+		if selErr == nil {
+			tokens := strings.Fields(existingEmojis)
+			tokens = append(tokens, emoji)
+			if len(tokens) > 32 {
+				tokens = tokens[len(tokens)-32:]
+			}
+			combined := strings.Join(tokens, " ")
+			_, _ = s.pool.Exec(ctx, `
+				UPDATE status_activity
+				SET detail_text = $3, created_at = NOW()
+				WHERE status_id = $1 AND actor_id = $2 AND action_type = 'reaction'`,
+				statusID, viewerID, combined)
+		} else {
 			_, err := s.pool.Exec(ctx, `
 				INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
 				VALUES ($1, $2, 'reaction', $3)`, statusID, viewerID, emoji)

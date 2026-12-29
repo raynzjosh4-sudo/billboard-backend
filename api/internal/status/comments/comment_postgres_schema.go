@@ -47,6 +47,35 @@ func (s *PostgresCommentStore) EnsureCommentsSchema(ctx context.Context) error {
 			ON status_comments (status_id, is_pinned DESC, root_comment_id, created_at ASC)`,
 		`CREATE INDEX IF NOT EXISTS idx_status_activity_dedup
 			ON status_activity (status_id, actor_id, action_type)`,
+		`DELETE FROM status_views sv
+			USING statuses st
+			WHERE sv.status_id = st.id AND sv.viewer_id = st.user_id`,
+		`INSERT INTO status_views (status_id, viewer_id, created_at)
+			SELECT sa.status_id, sa.actor_id, MIN(sa.created_at)
+			FROM status_activity sa
+			JOIN statuses st ON st.id = sa.status_id
+			WHERE sa.action_type = 'view' AND sa.actor_id <> st.user_id
+			GROUP BY sa.status_id, sa.actor_id
+			ON CONFLICT (status_id, viewer_id) DO NOTHING`,
+		`UPDATE status_counters sc
+			SET unique_viewers_count = COALESCE(sub.uq_cnt, 0),
+			    views_count = COALESCE(sub.uq_cnt, 0)
+			FROM (
+				SELECT st.id AS sid, COUNT(DISTINCT sv.viewer_id)::int AS uq_cnt
+				FROM statuses st
+				LEFT JOIN status_views sv ON sv.status_id = st.id
+				GROUP BY st.id
+			) sub
+			WHERE sc.status_id = sub.sid
+			  AND (sc.unique_viewers_count <> sub.uq_cnt OR sc.views_count <> sub.uq_cnt)`,
+		`UPDATE statuses st
+			SET views_count = COALESCE(sub.uq_cnt, 0)
+			FROM (
+				SELECT sv.status_id AS sid, COUNT(DISTINCT sv.viewer_id)::int AS uq_cnt
+				FROM status_views sv
+				GROUP BY sv.status_id
+			) sub
+			WHERE st.id = sub.sid AND st.views_count <> sub.uq_cnt`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.pool.Exec(ctx, stmt); err != nil {

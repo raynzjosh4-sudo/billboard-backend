@@ -28,13 +28,14 @@ type ActivityItem struct {
 }
 
 type StatusViewerRow struct {
-	AccountID   string    `json:"account_id"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"display_name"`
-	AvatarURL   string    `json:"avatar_url"`
-	Actions     []string  `json:"actions"`
-	DetailText  string    `json:"detail_text"`
-	LastAt      time.Time `json:"last_at"`
+	AccountID      string    `json:"account_id"`
+	Username       string    `json:"username"`
+	DisplayName    string    `json:"display_name"`
+	AvatarURL      string    `json:"avatar_url"`
+	Actions        []string  `json:"actions"`
+	DetailText     string    `json:"detail_text"`
+	ReactionEmojis string    `json:"reaction_emojis"`
+	LastAt         time.Time `json:"last_at"`
 }
 
 type ActivityStore interface {
@@ -156,7 +157,12 @@ func (s *PostgresActivityStore) ListMyActiveViewers(
 	query := `
 		SELECT u.id::text, u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
 		       ARRAY_AGG(DISTINCT sa.action_type) AS actions,
-		       COALESCE(MAX(NULLIF(sa.detail_text, '')), '') AS detail_text,
+		       COALESCE(
+		           MAX(CASE WHEN sa.action_type IN ('comment','reply') THEN NULLIF(sa.detail_text, '') END),
+		           MAX(CASE WHEN sa.action_type <> 'reaction' THEN NULLIF(sa.detail_text, '') END),
+		           ''
+		       ) AS detail_text,
+		       COALESCE(STRING_AGG(CASE WHEN sa.action_type = 'reaction' AND sa.detail_text <> '' THEN sa.detail_text END, ' '), '') AS reaction_emojis,
 		       MAX(sa.created_at) AS last_at
 		FROM status_activity sa
 		JOIN statuses st ON st.id = sa.status_id
@@ -188,7 +194,10 @@ func (s *PostgresActivityStore) ListMyActiveViewers(
 	out := make([]StatusViewerRow, 0)
 	for rows.Next() {
 		var r StatusViewerRow
-		if err := rows.Scan(&r.AccountID, &r.Username, &r.DisplayName, &r.AvatarURL, &r.Actions, &r.DetailText, &r.LastAt); err != nil {
+		if err := rows.Scan(
+			&r.AccountID, &r.Username, &r.DisplayName, &r.AvatarURL,
+			&r.Actions, &r.DetailText, &r.ReactionEmojis, &r.LastAt,
+		); err != nil {
 			return nil, false, err
 		}
 		out = append(out, r)

@@ -29,7 +29,12 @@ const statusSelectColumns = `
 	st.dominant_color, st.media_width, st.media_height, st.duration_ms, st.audience, st.poll_scope,
 	st.location_label, st.meta_json, st.media_items_json, COALESCE(st.idempotency_key, ''),
 	st.status_state,
-	COALESCE(sc.views_count, st.views_count, 0),
+	COALESCE(
+		NULLIF(sc.unique_viewers_count, 0),
+		(SELECT COUNT(DISTINCT sa.actor_id)::int FROM status_activity sa
+		 WHERE sa.status_id = st.id AND sa.action_type = 'view' AND sa.actor_id <> st.user_id),
+		0
+	),
 	COALESCE(sc.reactions_count, st.reactions_count, 0),
 	COALESCE(sc.comments_count, st.comments_count, 0),
 	COALESCE(sc.shares_count, 0),
@@ -206,7 +211,7 @@ func (s *PostgresStatusStore) applyPendingDelta(st *Status) {
 		return
 	}
 	d := s.flusher.PendingStatusDelta(st.ID)
-	st.ViewsCount = max(0, st.ViewsCount+int(d.Views))
+	st.ViewsCount = max(0, st.ViewsCount+int(d.UniqueViewers))
 	st.ReactionsCount = max(0, st.ReactionsCount+int(d.Reactions))
 	st.CommentsCount = max(0, st.CommentsCount+int(d.Comments))
 	st.SharesCount = max(0, st.SharesCount+int(d.Shares))
