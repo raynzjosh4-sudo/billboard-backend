@@ -62,31 +62,39 @@ type SocialStore interface {
 	ReplaceContactHashes(ctx context.Context, ownerID string, entries []ContactHashEntry) error
 	DeleteContactHashes(ctx context.Context, ownerID string) error
 	MatchContactUsers(ctx context.Context, ownerID string, hashes []string) ([]DiscoveredCreator, error)
+	ListSyncedContactMatches(ctx context.Context, ownerID string) ([]DiscoveredCreator, error)
 	DiscoverCreators(ctx context.Context, viewerID, viewerCountry string, limit, offset int) ([]DiscoveredCreator, error)
 	ListFollowers(ctx context.Context, viewerID, targetID string, limit, offset int) ([]DiscoveredCreator, error)
 	ListFollowing(ctx context.Context, viewerID, targetID string, limit, offset int) ([]DiscoveredCreator, error)
 	GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error)
+	GetAudienceLists(ctx context.Context, ownerID string) (excludedIDs []string, closeFriendIDs []string, err error)
+	ReplaceAudienceExclusions(ctx context.Context, ownerID string, excludedIDs []string) error
+	ReplaceCloseFriends(ctx context.Context, ownerID string, friendIDs []string) error
 }
 
 // MemorySocialStore powers fast local unit tests without Postgres.
 type MemorySocialStore struct {
-	mu        sync.RWMutex
-	follows   map[string]map[string]bool
-	blocks    map[string]map[string]bool
-	mutes     map[string]map[string]bool
-	interests map[string][]string
-	languages map[string]string
-	contacts  map[string][]ContactHashEntry
+	mu           sync.RWMutex
+	follows      map[string]map[string]bool
+	blocks       map[string]map[string]bool
+	mutes        map[string]map[string]bool
+	interests    map[string][]string
+	languages    map[string]string
+	contacts     map[string][]ContactHashEntry
+	exclusions   map[string][]string
+	closeFriends map[string][]string
 }
 
 func NewMemorySocialStore() *MemorySocialStore {
 	return &MemorySocialStore{
-		follows:   map[string]map[string]bool{},
-		blocks:    map[string]map[string]bool{},
-		mutes:     map[string]map[string]bool{},
-		interests: map[string][]string{},
-		languages: map[string]string{},
-		contacts:  map[string][]ContactHashEntry{},
+		follows:      map[string]map[string]bool{},
+		blocks:       map[string]map[string]bool{},
+		mutes:        map[string]map[string]bool{},
+		interests:    map[string][]string{},
+		languages:    map[string]string{},
+		contacts:     map[string][]ContactHashEntry{},
+		exclusions:   map[string][]string{},
+		closeFriends: map[string][]string{},
 	}
 }
 
@@ -185,6 +193,30 @@ func (s *MemorySocialStore) DeleteContactHashes(_ context.Context, ownerID strin
 
 func (s *MemorySocialStore) MatchContactUsers(_ context.Context, _ string, _ []string) ([]DiscoveredCreator, error) {
 	return []DiscoveredCreator{}, nil
+}
+
+func (s *MemorySocialStore) ListSyncedContactMatches(_ context.Context, _ string) ([]DiscoveredCreator, error) {
+	return []DiscoveredCreator{}, nil
+}
+
+func (s *MemorySocialStore) GetAudienceLists(_ context.Context, ownerID string) ([]string, []string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.exclusions[ownerID]), slices.Clone(s.closeFriends[ownerID]), nil
+}
+
+func (s *MemorySocialStore) ReplaceAudienceExclusions(_ context.Context, ownerID string, excludedIDs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.exclusions[ownerID] = slices.Clone(excludedIDs)
+	return nil
+}
+
+func (s *MemorySocialStore) ReplaceCloseFriends(_ context.Context, ownerID string, friendIDs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closeFriends[ownerID] = slices.Clone(friendIDs)
+	return nil
 }
 
 func (s *MemorySocialStore) DiscoverCreators(_ context.Context, _ string, _ string, _, _ int) ([]DiscoveredCreator, error) {

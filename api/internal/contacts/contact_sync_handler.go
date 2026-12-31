@@ -95,3 +95,16 @@ func (h *ContactSyncHandler) ClearSyncedContacts(w http.ResponseWriter, r *http.
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"cleared": true})
 }
+
+func (h *ContactSyncHandler) ListSyncedContacts(w http.ResponseWriter, r *http.Request) {
+	ownerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	matches, err := h.socialStore.ListSyncedContactMatches(r.Context(), ownerID)
+	if err != nil {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load synced contacts")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"matches": matches})
+}
