@@ -76,6 +76,28 @@ func (s *PostgresCommentStore) EnsureCommentsSchema(ctx context.Context) error {
 				GROUP BY sv.status_id
 			) sub
 			WHERE st.id = sub.sid AND st.views_count <> sub.uq_cnt`,
+		`UPDATE statuses st
+			SET comments_count = COALESCE(sub.cm_cnt, 0)
+			FROM (
+				SELECT st2.id AS sid, COUNT(cm.id)::int AS cm_cnt
+				FROM statuses st2
+				LEFT JOIN status_comments cm ON cm.status_id = st2.id
+				GROUP BY st2.id
+			) sub
+			WHERE st.id = sub.sid AND st.comments_count <> sub.cm_cnt`,
+		`UPDATE status_counters sc
+			SET comments_count = COALESCE(sub.cm_cnt, 0),
+			    replies_count  = COALESCE(sub.rp_cnt, 0)
+			FROM (
+				SELECT st2.id AS sid,
+				       COUNT(cm.id)::int AS cm_cnt,
+				       COUNT(cm.id) FILTER (WHERE cm.parent_comment_id IS NOT NULL)::int AS rp_cnt
+				FROM statuses st2
+				LEFT JOIN status_comments cm ON cm.status_id = st2.id
+				GROUP BY st2.id
+			) sub
+			WHERE sc.status_id = sub.sid
+			  AND (sc.comments_count <> sub.cm_cnt OR sc.replies_count <> sub.rp_cnt)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.pool.Exec(ctx, stmt); err != nil {

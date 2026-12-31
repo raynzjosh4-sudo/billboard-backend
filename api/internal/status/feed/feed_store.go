@@ -112,9 +112,21 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		           0
 		       ),
 		       COALESCE(sc.reactions_count, st.reactions_count, 0),
-		       COALESCE(sc.comments_count, st.comments_count, 0),
+		       (SELECT COUNT(*)::int FROM status_comments cm
+		        WHERE cm.status_id = st.id
+		          AND NOT EXISTS (SELECT 1 FROM status_comment_reports r WHERE r.comment_id = cm.id AND r.reporter_id = $1)
+		          AND NOT EXISTS (
+		              SELECT 1 FROM user_blocks b
+		              WHERE (b.blocker_id = $1 AND b.blocked_id = cm.author_id)
+		                 OR (b.blocker_id = cm.author_id AND b.blocked_id = $1)
+		          )),
 		       COALESCE(sc.shares_count, 0),
-		       COALESCE(sc.replies_count, 0),
+		       COALESCE(
+		           NULLIF(sc.replies_count, 0),
+		           (SELECT COUNT(*)::int FROM status_comments cm
+		            WHERE cm.status_id = st.id AND cm.parent_comment_id IS NOT NULL),
+		           0
+		       ),
 		       st.created_at, st.expires_at,
 		       COALESCE(st.topic, ''), COALESCE(st.language_code, 'en'),
 		       COALESCE(sc.distribution_stage, st.distribution_stage, 'initial_test'),

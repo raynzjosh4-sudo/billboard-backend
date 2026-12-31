@@ -36,9 +36,14 @@ const statusSelectColumns = `
 		0
 	),
 	COALESCE(sc.reactions_count, st.reactions_count, 0),
-	COALESCE(sc.comments_count, st.comments_count, 0),
+	(SELECT COUNT(*)::int FROM status_comments cm WHERE cm.status_id = st.id),
 	COALESCE(sc.shares_count, 0),
-	COALESCE(sc.replies_count, 0),
+	COALESCE(
+		NULLIF(sc.replies_count, 0),
+		(SELECT COUNT(*)::int FROM status_comments cm
+		 WHERE cm.status_id = st.id AND cm.parent_comment_id IS NOT NULL),
+		0
+	),
 	st.created_at, st.expires_at
 `
 

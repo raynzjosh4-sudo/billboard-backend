@@ -51,10 +51,21 @@ func (s *PostgresCommentStore) ReportComment(ctx context.Context, reporterID, co
 }
 
 func (s *PostgresCommentStore) recomputeStatusCommentsCount(ctx context.Context, statusID string) int {
-	var total int
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM status_comments WHERE status_id = $1`, statusID).Scan(&total); err != nil {
+	var total, replies int
+	if err := s.pool.QueryRow(ctx, `
+		SELECT COUNT(*)::int,
+		       COUNT(*) FILTER (WHERE parent_comment_id IS NOT NULL)::int
+		FROM status_comments
+		WHERE status_id = $1`, statusID).Scan(&total, &replies); err != nil {
 		return 0
 	}
 	_, _ = s.pool.Exec(ctx, `UPDATE statuses SET comments_count = $2 WHERE id = $1`, statusID, total)
+	_, _ = s.pool.Exec(ctx, `
+		INSERT INTO status_counters (status_id, comments_count, replies_count, updated_at)
+		VALUES ($1::uuid, $2, $3, NOW())
+		ON CONFLICT (status_id) DO UPDATE SET
+			comments_count = EXCLUDED.comments_count,
+			replies_count  = EXCLUDED.replies_count,
+			updated_at     = NOW()`, statusID, total, replies)
 	return total
 }
