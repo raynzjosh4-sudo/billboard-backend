@@ -225,8 +225,12 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	listStatuses.SetSavePolicyHydrator(func(ctx context.Context, viewerID, ownerID string, list []statusmodel.Status) {
 		owner, err := deps.Users.GetUserByID(ctx, ownerID)
 		saveAud := "everyone"
-		if err == nil && owner.SaveAudience != "" {
-			saveAud = owner.SaveAudience
+		allowSharing := true
+		if err == nil {
+			if owner.SaveAudience != "" {
+				saveAud = owner.SaveAudience
+			}
+			allowSharing = owner.AllowSharing
 		}
 		var isFollowing, isCloseFriend, isExcluded bool
 		if viewerID != ownerID && socialStore != nil {
@@ -241,6 +245,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 		for i := range list {
 			list[i].SaveAudience = saveAud
 			list[i].CanSave = allowed
+			list[i].AllowSharing = allowSharing
 		}
 	})
 	listBells.SetPollTallyProvider(func(ctx context.Context, viewerID string, bellIDs []string) map[string][]bells.BellPollTally {

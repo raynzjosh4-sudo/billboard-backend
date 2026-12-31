@@ -255,11 +255,11 @@ func TestStatusSavePermissionAndNotification(t *testing.T) {
 		t.Fatalf("expected 400 for invalid save_audience, got %d", badRec.Code)
 	}
 
-	// 2. Owner sets save_audience=nobody; viewer cannot save (can_save=false, save signal returns 403).
+	// 2. Owner sets save_audience=nobody & allow_sharing=false; viewer sees can_save=false, allow_sharing=false, save signal returns 403.
 	nobodyReq := httptest.NewRequest(
 		http.MethodPatch,
 		"/v1/me/privacy",
-		bytes.NewBufferString(`{"save_audience":"nobody"}`),
+		bytes.NewBufferString(`{"save_audience":"nobody","allow_sharing":false}`),
 	)
 	nobodyReq.Header.Set("Authorization", "Bearer "+ownerAuth.Tokens.AccessToken)
 	srv.ServeHTTP(httptest.NewRecorder(), nobodyReq)
@@ -272,8 +272,8 @@ func TestStatusSavePermissionAndNotification(t *testing.T) {
 		Statuses []statusmodel.Status `json:"statuses"`
 	}
 	_ = json.Unmarshal(listRec.Body.Bytes(), &listResp)
-	if len(listResp.Statuses) != 1 || listResp.Statuses[0].CanSave || listResp.Statuses[0].SaveAudience != "nobody" {
-		t.Fatalf("expected can_save=false & save_audience=nobody, got %+v", listResp.Statuses)
+	if len(listResp.Statuses) != 1 || listResp.Statuses[0].CanSave || listResp.Statuses[0].SaveAudience != "nobody" || listResp.Statuses[0].AllowSharing {
+		t.Fatalf("expected can_save=false, allow_sharing=false & save_audience=nobody, got %+v", listResp.Statuses)
 	}
 
 	saveDenied := httptest.NewRequest(

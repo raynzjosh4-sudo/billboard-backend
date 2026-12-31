@@ -35,6 +35,7 @@ func (h *UserSettingsHandler) UpdatePrivacy(w http.ResponseWriter, r *http.Reque
 		AllowReactions  *bool  `json:"allow_reactions"`
 		ShowLocation    *bool  `json:"show_location"`
 		SaveAudience    string `json:"save_audience"`
+		AllowSharing    *bool  `json:"allow_sharing"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
 		return
@@ -79,6 +80,10 @@ func (h *UserSettingsHandler) UpdatePrivacy(w http.ResponseWriter, r *http.Reque
 	if req.ShowLocation != nil {
 		showLoc = *req.ShowLocation
 	}
+	allowSharing := current.AllowSharing
+	if req.AllowSharing != nil {
+		allowSharing = *req.AllowSharing
+	}
 	saveAud := strings.ToLower(strings.TrimSpace(req.SaveAudience))
 	switch saveAud {
 	case "":
@@ -105,6 +110,7 @@ func (h *UserSettingsHandler) UpdatePrivacy(w http.ResponseWriter, r *http.Reque
 		AllowReactions:  allowReactions,
 		ShowLocation:    showLoc,
 		SaveAudience:    saveAud,
+		AllowSharing:    allowSharing,
 	})
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not save privacy settings")

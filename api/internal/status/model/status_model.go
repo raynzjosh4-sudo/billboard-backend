@@ -79,6 +79,7 @@ type Status struct {
 	RepliesCount    int             `json:"replies_count"`
 	SaveAudience    string          `json:"save_audience,omitempty"`
 	CanSave         bool            `json:"can_save"`
+	AllowSharing    bool            `json:"allow_sharing"`
 	CreatedAt       time.Time       `json:"created_at"`
 	ExpiresAt       time.Time       `json:"expires_at"`
 }

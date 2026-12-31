@@ -121,6 +121,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		       u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url, u.country_code, u.location_label, u.is_public,
 		       COALESCE(u.is_agent, FALSE),
 		       COALESCE(u.save_audience, 'everyone'),
+		       COALESCE(u.allow_sharing, TRUE),
 		       COALESCE(u.last_active_at > NOW() - INTERVAL '5 minutes', FALSE) AS is_active,
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
 		       EXISTS(SELECT 1 FROM close_friends cf WHERE cf.owner_user_id = u.id AND cf.friend_user_id = $1) AS is_close_friend,
@@ -173,7 +174,7 @@ func (s *PostgresFeedStore) ListFeedGroups(
 	for rows.Next() {
 		var item FeedStatusItem
 		var authorUsername, authorDisplay, authorBio, authorAvatar, authorCountry, authorLoc, saveAudience string
-		var authorPublic, authorAgent, authorActive, isFollowing, isCloseFriend, isExcluded, fromContacts bool
+		var authorPublic, authorAgent, allowSharing, authorActive, isFollowing, isCloseFriend, isExcluded, fromContacts bool
 		var mutualCount int
 		if err := rows.Scan(
 			&item.ID, &item.UserID, &item.Kind, &item.Caption, &item.MediaURL, &item.ThumbURL, &item.HLSURL,
@@ -183,13 +184,14 @@ func (s *PostgresFeedStore) ListFeedGroups(
 			&item.SharesCount, &item.RepliesCount,
 			&item.CreatedAt, &item.ExpiresAt,
 			&item.Topic, &item.LanguageCode, &item.DistributionStage,
-			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic, &authorAgent, &saveAudience, &authorActive,
+			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic, &authorAgent, &saveAudience, &allowSharing, &authorActive,
 			&isFollowing, &isCloseFriend, &isExcluded, &fromContacts, &mutualCount, &item.ViewedByMe,
 		); err != nil {
 			return nil, false, err
 		}
 		item.SaveAudience = saveAudience
 		item.CanSave = statusmodel.ComputeCanSave(item.UserID, viewerID, saveAudience, isFollowing, isCloseFriend, isExcluded)
+		item.AllowSharing = allowSharing
 		if s.flusher != nil {
 			d := s.flusher.PendingStatusDelta(item.ID)
 			item.ViewsCount = max(0, item.ViewsCount+int(d.UniqueViewers))

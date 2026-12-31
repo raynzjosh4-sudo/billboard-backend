@@ -71,6 +71,7 @@ func (s *MemoryStatusStore) CreateStatus(_ context.Context, in CreateStatusInput
 		IdempotencyKey:  in.IdempotencyKey,
 		StatusState:     StateActive,
 		CanSave:         true,
+		AllowSharing:    true,
 		CreatedAt:       now,
 		ExpiresAt:       in.ExpiresAt,
 	}

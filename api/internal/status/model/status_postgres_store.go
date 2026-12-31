@@ -228,5 +228,6 @@ func scanStatus(row pgx.Row) (Status, error) {
 		&st.CommentsCount, &st.SharesCount, &st.RepliesCount, &st.CreatedAt, &st.ExpiresAt,
 	)
 	st.CanSave = true
+	st.AllowSharing = true
 	return st, err
 }

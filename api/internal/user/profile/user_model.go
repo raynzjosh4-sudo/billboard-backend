@@ -12,6 +12,7 @@ type PrivacySettingsInput struct {
 	AllowReactions  bool
 	ShowLocation    bool
 	SaveAudience    string
+	AllowSharing    bool
 }
 
 // User represents a Billboard account stored in PostgreSQL (Supabase or standalone).
@@ -35,6 +36,7 @@ type User struct {
 	AllowReactions     bool      `json:"allow_reactions"`
 	ShowLocation       bool      `json:"show_location"`
 	SaveAudience       string    `json:"save_audience"`
+	AllowSharing       bool      `json:"allow_sharing"`
 	LoginAlertsEnabled bool      `json:"login_alerts_enabled"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`

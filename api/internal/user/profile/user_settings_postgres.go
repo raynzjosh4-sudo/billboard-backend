@@ -13,7 +13,7 @@ const userSelectCols = `
 	username, display_name, bio, country_code, location_label, avatar_url,
 	is_public, COALESCE(is_agent, FALSE), COALESCE(default_audience, 'public'),
 	COALESCE(allow_comments, TRUE), COALESCE(allow_reactions, TRUE),
-	COALESCE(show_location, TRUE), COALESCE(save_audience, 'everyone'), COALESCE(login_alerts_enabled, TRUE),
+	COALESCE(show_location, TRUE), COALESCE(save_audience, 'everyone'), COALESCE(allow_sharing, TRUE), COALESCE(login_alerts_enabled, TRUE),
 	created_at, updated_at`
 
 func scanUserRow(scanner interface{ Scan(...any) error }, u *User) error {
@@ -21,7 +21,7 @@ func scanUserRow(scanner interface{ Scan(...any) error }, u *User) error {
 		&u.ID, &u.GoogleSub, &u.Email, &u.Phone,
 		&u.Username, &u.DisplayName, &u.Bio, &u.CountryCode, &u.LocationLabel, &u.AvatarURL,
 		&u.IsPublic, &u.IsAgent, &u.DefaultAudience,
-		&u.AllowComments, &u.AllowReactions, &u.ShowLocation, &u.SaveAudience, &u.LoginAlertsEnabled,
+		&u.AllowComments, &u.AllowReactions, &u.ShowLocation, &u.SaveAudience, &u.AllowSharing, &u.LoginAlertsEnabled,
 		&u.CreatedAt, &u.UpdatedAt,
 	)
 }
@@ -36,6 +36,7 @@ func (s *PostgresUserStore) EnsureSettingsSchema(ctx context.Context) error {
 			ADD COLUMN IF NOT EXISTS allow_reactions      BOOLEAN NOT NULL DEFAULT TRUE,
 			ADD COLUMN IF NOT EXISTS show_location        BOOLEAN NOT NULL DEFAULT TRUE,
 			ADD COLUMN IF NOT EXISTS save_audience        TEXT NOT NULL DEFAULT 'everyone',
+			ADD COLUMN IF NOT EXISTS allow_sharing        BOOLEAN NOT NULL DEFAULT TRUE,
 			ADD COLUMN IF NOT EXISTS last_active_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
 		`ALTER TABLE sessions
 			ADD COLUMN IF NOT EXISTS device_name  TEXT NOT NULL DEFAULT '',
@@ -60,10 +61,11 @@ func (s *PostgresUserStore) UpdateUserPrivacySettings(ctx context.Context, userI
 		    allow_reactions = $5,
 		    show_location = $6,
 		    save_audience = CASE WHEN $7 <> '' THEN $7 ELSE save_audience END,
+		    allow_sharing = $8,
 		    updated_at = NOW()
 		WHERE id = $1
 		RETURNING `+userSelectCols,
-		userID, in.IsPublic, in.DefaultAudience, in.AllowComments, in.AllowReactions, in.ShowLocation, in.SaveAudience,
+		userID, in.IsPublic, in.DefaultAudience, in.AllowComments, in.AllowReactions, in.ShowLocation, in.SaveAudience, in.AllowSharing,
 	), &u)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, db.ErrNotFound
