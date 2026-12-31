@@ -20,6 +20,7 @@ import (
 	"billboard-backent/api/internal/auth/session"
 	"billboard-backent/api/internal/bells"
 	"billboard-backent/api/internal/platform/config"
+	"billboard-backent/api/internal/platform/storage"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -141,5 +142,49 @@ func TestBellsEndpointsAndErlangHMAC(t *testing.T) {
 	srv.ServeHTTP(acceptRec, acceptReq)
 	if acceptRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on accept bell, got %d: %s", acceptRec.Code, acceptRec.Body.String())
+	}
+}
+
+func TestBellMediaUploadURLValidationAndPresign(t *testing.T) {
+	cfg := config.Config{
+		Env:                 "development",
+		DevMemoryDB:         true,
+		DevAllowMockGoogle:  true,
+		JWTSecret:           "unit-test-secret-key-at-least-32-chars",
+		AccessTokenTTL:      15 * time.Minute,
+		RefreshTokenTTL:     24 * time.Hour,
+		RequestTimeout:      10 * time.Second,
+		GlobalRatePerMinute: 300,
+		AuthRatePerMinute:   60,
+	}
+	srv := BuildHTTPRouter(RouterDependencies{
+		Config:         cfg,
+		Users:          profile.NewMemoryUserStore(),
+		Sessions:       session.NewMemorySessionStore(),
+		Statuses:       statusmodel.NewMemoryStatusStore(),
+		EmailOTPs:      emailauth.NewMemoryEmailOTPStore(),
+		PhoneOTPs:      phoneauth.NewMemoryPhoneOTPStore(),
+		Tokens:         session.NewJWTTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL),
+		GoogleVerifier: google.NewGoogleTokenVerifier("", true),
+		R2Presigner:    storage.NewR2Presigner("acct123", "key123", "secret123", "billboard-media", "https://cdn.example.com"),
+	})
+	user := signInMockUser(t, srv, "mock:media.bell@billboard.app:Media")
+
+	badReq := httptest.NewRequest(http.MethodPost, "/v1/bells/media/upload",
+		bytes.NewBufferString(`{"content_type":"application/x-msdownload","size_bytes":100,"file_name":"bad.exe"}`))
+	badReq.Header.Set("Authorization", "Bearer "+user.Tokens.AccessToken)
+	badRec := httptest.NewRecorder()
+	srv.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsupported bell file type, got %d: %s", badRec.Code, badRec.Body.String())
+	}
+
+	pdfReq := httptest.NewRequest(http.MethodPost, "/v1/bells/media/upload",
+		bytes.NewBufferString(`{"content_type":"application/pdf","size_bytes":4096,"file_name":"invoice.pdf"}`))
+	pdfReq.Header.Set("Authorization", "Bearer "+user.Tokens.AccessToken)
+	pdfRec := httptest.NewRecorder()
+	srv.ServeHTTP(pdfRec, pdfReq)
+	if pdfRec.Code != http.StatusOK || !strings.Contains(pdfRec.Body.String(), `"media_url":"https://cdn.example.com/bells/`) {
+		t.Fatalf("expected 200 with CDN URL, got %d: %s", pdfRec.Code, pdfRec.Body.String())
 	}
 }

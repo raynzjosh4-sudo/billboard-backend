@@ -163,6 +163,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	markStatusReady := statusprocessing.NewMarkStatusReadyHandler(statusStore, deps.Config.VideoWorkerSecret)
 	erlangBells := bells.NewErlangBellClient(deps.Config.ErlangRealtimeURL, deps.Config.InternalSecret)
 	createBell := bells.NewCreateBellHandler(deps.Users, erlangBells)
+	createBellMediaUpload := bells.NewCreateBellMediaUploadHandler(deps.R2Presigner)
 	listBells := bells.NewListBellsHandler(erlangBells)
 	respondBell := bells.NewRespondBellHandler(deps.Users, erlangBells)
 	socialStore := deps.Social
@@ -341,6 +342,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Get("/users/{userID}/statuses", listStatuses.GetUserStatuses)
 			protected.Delete("/statuses/{statusID}", deleteStatus.DeleteStatus)
 			protected.Post("/bells", createBell.CreateBell)
+			protected.Post("/bells/media/upload", createBellMediaUpload.CreateBellMediaUploadURL)
 			protected.Get("/me/bells", listBells.GetMyBells)
 			protected.Get("/me/bells/unread-count", listBells.GetMyUnreadCount)
 			protected.Post("/bells/{bellID}/accept", respondBell.AcceptBell)
