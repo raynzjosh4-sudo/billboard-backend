@@ -9,6 +9,7 @@ import (
 	"billboard-backent/api/internal/auth/google"
 	phoneauth "billboard-backent/api/internal/auth/phone"
 	"billboard-backent/api/internal/auth/session"
+	"billboard-backent/api/internal/links"
 	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/counters"
@@ -44,6 +45,7 @@ func main() {
 		commentStore  statuscomments.CommentStore
 		activityStore statusactivity.ActivityStore
 		notifStore    notifications.NotificationStore
+		linkStore     links.PreviewCacheStore
 		agentStore    agents.AgentStore
 		otpStore      emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
@@ -69,6 +71,11 @@ func main() {
 		pgNotifs := notifications.NewPostgresNotificationStore(pool)
 		if err := pgNotifs.EnsureNotificationsSchema(context.Background()); err != nil {
 			log.Error("notifications_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
+		pgLinks := links.NewPostgresPreviewCacheStore(pool)
+		if err := pgLinks.EnsureSchema(context.Background()); err != nil {
+			log.Error("link_previews_schema_init_failed", "error", err.Error())
 			os.Exit(1)
 		}
 		pgFeed.SetNotificationsStore(pgNotifs)
@@ -98,6 +105,7 @@ func main() {
 		commentStore = pgComments
 		activityStore = pgActivity
 		notifStore = pgNotifs
+		linkStore = pgLinks
 		agentStore = pgAgents
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
@@ -113,6 +121,7 @@ func main() {
 		commentStore = statuscomments.NewMemoryCommentStore()
 		activityStore = statusactivity.NewMemoryActivityStore()
 		notifStore = notifications.NewMemoryNotificationStore()
+		linkStore = links.NewMemoryPreviewCacheStore()
 		agentStore = agents.NewMemoryAgentStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
@@ -165,6 +174,7 @@ func main() {
 		Comments:       commentStore,
 		Activity:       activityStore,
 		Notifications:  notifStore,
+		Links:          linkStore,
 		AgentStore:     agentStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,

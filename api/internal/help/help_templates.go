@@ -4,7 +4,9 @@ import "html/template"
 
 const sharedCSS = `
 :root{color-scheme:light dark;--bg:#fcf8f2;--surface:#ffffff;--soft:#f4f6f9;--fg:#111b21;--muted:#52606d;--accent:#1877f2;--accent-soft:#e6f1ff;--green:#00a884;--green-bg:#eefaf6;--green-fg:#006b54;--border:rgba(17,27,33,0.10)}
-@media (prefers-color-scheme:dark){:root{--bg:#0b141a;--surface:#111b21;--soft:#182229;--fg:#e9edef;--muted:#8696a0;--accent:#4c9aff;--accent-soft:rgba(76,154,255,0.16);--green:#00a884;--green-bg:rgba(0,168,132,0.14);--green-fg:#53dfbf;--border:rgba(233,237,239,0.12)}}
+:root[data-theme="light"]{color-scheme:light;--bg:#fcf8f2;--surface:#ffffff;--soft:#f4f6f9;--fg:#111b21;--muted:#52606d;--accent:#1877f2;--accent-soft:#e6f1ff;--green:#00a884;--green-bg:#eefaf6;--green-fg:#006b54;--border:rgba(17,27,33,0.10)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b141a;--surface:#111b21;--soft:#182229;--fg:#e9edef;--muted:#8696a0;--accent:#4c9aff;--accent-soft:rgba(76,154,255,0.16);--green:#00a884;--green-bg:rgba(0,168,132,0.14);--green-fg:#53dfbf;--border:rgba(233,237,239,0.12)}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0b141a;--surface:#111b21;--soft:#182229;--fg:#e9edef;--muted:#8696a0;--accent:#4c9aff;--accent-soft:rgba(76,154,255,0.16);--green:#00a884;--green-bg:rgba(0,168,132,0.14);--green-fg:#53dfbf;--border:rgba(233,237,239,0.12)}
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6}
 a{color:inherit}
@@ -47,9 +49,13 @@ a{color:inherit}
 `
 
 var indexTmpl = template.Must(template.New("help_index").Parse(`<!doctype html>
-<html lang="en">
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:site_name" content="Billboard Help Center">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Billboard Help Center">
+<meta property="og:description" content="Guides for 24-hour statuses, private two-way Bells, audience controls, SHA-256 contact sync, and account safety by AlphaCloudes.">
 <title>Billboard Help Center</title>
 <style>` + sharedCSS + `</style>
 </head>
@@ -82,9 +88,13 @@ var indexTmpl = template.Must(template.New("help_index").Parse(`<!doctype html>
 var topicTmpl = template.Must(template.New("help_topic").Funcs(template.FuncMap{
 	"inc": func(i int) int { return i + 1 },
 }).Parse(`<!doctype html>
-<html lang="en">
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:site_name" content="Billboard Help Center">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{.Topic.Title}} · Billboard Help Center">
+<meta property="og:description" content="{{.Topic.Summary}}">
 <title>{{.Topic.Title}} · Billboard Help Center</title>
 <style>` + sharedCSS + `</style>
 </head>

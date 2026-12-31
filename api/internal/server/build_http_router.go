@@ -14,6 +14,7 @@ import (
 	"billboard-backent/api/internal/bells"
 	"billboard-backent/api/internal/contacts"
 	"billboard-backent/api/internal/help"
+	"billboard-backent/api/internal/links"
 	"billboard-backent/api/internal/notifications"
 	"billboard-backent/api/internal/platform/config"
 	"billboard-backent/api/internal/platform/counters"
@@ -57,6 +58,8 @@ type RouterDependencies struct {
 	Comments       statuscomments.CommentStore
 	Activity       statusactivity.ActivityStore
 	Notifications  notifications.NotificationStore
+	Links          links.PreviewCacheStore
+	LinkHTTPClient *http.Client
 	AgentStore     agents.AgentStore
 	AgentLLM       agents.LLMGenerator
 	EmailOTPs      emailauth.EmailOTPStore
@@ -187,6 +190,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	commentHandler := statuscomments.NewCommentHandler(commentStore)
 	activityHandler := statusactivity.NewActivityHandler(activityStore)
 	notifHandler := notifications.NewNotificationHandler(notifStore)
+	linkPreviewHandler := links.NewLinkPreviewHandler(deps.Links, deps.LinkHTTPClient)
 	googleSignIn.SetLoginAlerts(deps.EmailSender, notifStore)
 	verifyEmailCode.SetNotificationsStore(notifStore)
 	verifyPhoneCode.SetLoginAlerts(deps.EmailSender, notifStore)
@@ -303,6 +307,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Post("/me/notifications/{notifID}/read", notifHandler.MarkRead)
 			protected.Delete("/me/notifications", notifHandler.ClearAll)
 			protected.Delete("/me/notifications/{notifID}", notifHandler.DeleteOne)
+			protected.Get("/links/preview", linkPreviewHandler.GetLinkPreview)
+			protected.Post("/links/preview", linkPreviewHandler.GetLinkPreview)
 		})
 	})
 

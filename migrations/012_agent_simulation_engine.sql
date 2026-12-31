@@ -152,3 +152,9 @@ SELECT
     COUNT(*) FILTER (WHERE last_active_at > NOW() - INTERVAL '14 days')::int AS active_real_users_14d
 FROM users
 WHERE is_agent = FALSE;
+
+
+
+
+$headers = @{ "X-Internal-Secret" = "<ABvqBvc3tR5labXXVEaSrkVA9TpPeAP6MrFSRLK8j4Q=>" }
+Invoke-RestMethod -Method Post -Uri "https://billboard-backend-yspr.onrender.com/internal/agents/tick" -Headers $headers

@@ -11,12 +11,24 @@ type HelpHandler struct{}
 
 func NewHelpHandler() *HelpHandler { return &HelpHandler{} }
 
-func (h *HelpHandler) ServeIndex(w http.ResponseWriter, _ *http.Request) {
+func resolveRequestedTheme(r *http.Request) string {
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("theme"))) {
+	case "dark":
+		return "dark"
+	case "light":
+		return "light"
+	default:
+		return ""
+	}
+}
+
+func (h *HelpHandler) ServeIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = indexTmpl.Execute(w, struct {
 		Topics []HelpTopic
-	}{Topics: topics})
+		Theme  string
+	}{Topics: topics, Theme: resolveRequestedTheme(r)})
 }
 
 func (h *HelpHandler) ServeTopic(w http.ResponseWriter, r *http.Request) {
@@ -34,5 +46,6 @@ func (h *HelpHandler) ServeTopic(w http.ResponseWriter, r *http.Request) {
 	_ = topicTmpl.Execute(w, struct {
 		Topic HelpTopic
 		All   []HelpTopic
-	}{Topic: t, All: topics})
+		Theme string
+	}{Topic: t, All: topics, Theme: resolveRequestedTheme(r)})
 }
