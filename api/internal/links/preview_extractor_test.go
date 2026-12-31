@@ -117,3 +117,28 @@ func TestExtractPreview_ParsesOpenGraphRelativeImagesHeadWindowAndPDF(t *testing
 		t.Fatalf("cache round-trip failed: ok=%v err=%v cached=%+v", ok, err, cached)
 	}
 }
+
+func TestExtractPreview_SupportsNestedMusicJSONNameMetaAndWhatsAppUA(t *testing.T) {
+	var seenUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenUA = r.Header.Get("User-Agent")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html><head>
+			<link rel="icon" href="/favicon.ico">
+			<meta name="og:image" content="https://cdn.creamchart.com/artwork/chart-cover.webp">
+			<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"track":{"title":"Kampala Top 50","artwork":{"url":"https://cdn.creamchart.com/fallback.png"}}}}}</script>
+		</head><body></body></html>`))
+	}))
+	defer srv.Close()
+
+	res, err := ExtractPreview(context.Background(), srv.Client(), srv.URL+"/charts")
+	if err != nil {
+		t.Fatalf("ExtractPreview error: %v", err)
+	}
+	if !strings.Contains(seenUA, "WhatsApp/") {
+		t.Fatalf("expected WhatsApp User-Agent, got %q", seenUA)
+	}
+	if res.ImageURL != "https://cdn.creamchart.com/artwork/chart-cover.webp" {
+		t.Fatalf("expected name=og:image cover URL, got %q", res.ImageURL)
+	}
+}

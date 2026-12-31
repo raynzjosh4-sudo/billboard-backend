@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	MaxHTMLBytes = 300 * 1024 // 300 KB head window matching WhatsApp preview extraction
+	MaxHTMLBytes = 512 * 1024 // 512 KB head window so heavy React/Next.js music pages keep OG/JSON-LD intact
 	MaxRedirects = 5
-	BotUserAgent = "BillboardLinkPreview/1.0 (+https://billboard.alphacloudes.com)"
+	BotUserAgent = "WhatsApp/2.23.20.0 A"
 )
 
 type PreviewResult struct {
@@ -42,6 +42,7 @@ func ExtractPreview(ctx context.Context, client *http.Client, rawURL string) (Pr
 	}
 	req.Header.Set("User-Agent", BotUserAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/pdf;q=0.9,image/*;q=0.8,*/*;q=0.5")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -81,11 +82,25 @@ func ExtractPreview(ctx context.Context, client *http.Client, rawURL string) (Pr
 	}
 
 	meta := collectMetaTags(doc)
-	title := firstNonEmpty(meta.og["og:title"], meta.name["twitter:title"], meta.jsonTitle, meta.titleText)
-	desc := firstNonEmpty(meta.og["og:description"], meta.name["twitter:description"], meta.name["description"], meta.jsonDesc)
-	imgRaw := firstNonEmpty(meta.og["og:image"], meta.og["og:image:secure_url"], meta.name["twitter:image"], meta.name["twitter:image:src"], meta.jsonImage, meta.iconHref)
+	title := firstNonEmpty(meta.og["og:title"], meta.name["og:title"], meta.name["twitter:title"], meta.og["twitter:title"], meta.jsonTitle, meta.titleText)
+	desc := firstNonEmpty(meta.og["og:description"], meta.name["og:description"], meta.name["twitter:description"], meta.og["twitter:description"], meta.name["description"], meta.jsonDesc)
+	imgRaw := firstNonEmpty(
+		meta.og["og:image"],
+		meta.og["og:image:secure_url"],
+		meta.og["og:image:url"],
+		meta.name["og:image"],
+		meta.name["twitter:image"],
+		meta.name["twitter:image:src"],
+		meta.og["twitter:image"],
+		meta.og["twitter:image:src"],
+		meta.name["thumbnail"],
+		meta.itemprop["image"],
+		meta.imageSrcHref,
+		meta.jsonImage,
+		meta.iconHref,
+	)
 	canonical := firstNonEmpty(meta.og["og:url"], meta.canonicalHref, finalURL.String())
-	siteName := firstNonEmpty(meta.og["og:site_name"], meta.name["application-name"], strings.TrimPrefix(strings.ToLower(finalURL.Hostname()), "www."))
+	siteName := firstNonEmpty(meta.og["og:site_name"], meta.name["og:site_name"], meta.name["application-name"], strings.TrimPrefix(strings.ToLower(finalURL.Hostname()), "www."))
 	cardType := firstNonEmpty(meta.name["twitter:card"], meta.og["og:type"], "website")
 
 	resolvedImg := resolveHTTPReference(finalURL, imgRaw)
@@ -110,8 +125,10 @@ func ExtractPreview(ctx context.Context, client *http.Client, rawURL string) (Pr
 type parsedMeta struct {
 	og            map[string]string
 	name          map[string]string
+	itemprop      map[string]string
 	titleText     string
 	canonicalHref string
+	imageSrcHref  string
 	iconHref      string
 	jsonTitle     string
 	jsonDesc      string
@@ -120,8 +137,9 @@ type parsedMeta struct {
 
 func collectMetaTags(root *html.Node) parsedMeta {
 	out := parsedMeta{
-		og:   make(map[string]string),
-		name: make(map[string]string),
+		og:       make(map[string]string),
+		name:     make(map[string]string),
+		itemprop: make(map[string]string),
 	}
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -134,6 +152,7 @@ func collectMetaTags(root *html.Node) parsedMeta {
 			case "meta":
 				prop := strings.ToLower(getAttr(n, "property"))
 				name := strings.ToLower(getAttr(n, "name"))
+				itemprop := strings.ToLower(getAttr(n, "itemprop"))
 				content := strings.TrimSpace(getAttr(n, "content"))
 				if content != "" {
 					if prop != "" && out.og[prop] == "" {
@@ -142,6 +161,9 @@ func collectMetaTags(root *html.Node) parsedMeta {
 					if name != "" && out.name[name] == "" {
 						out.name[name] = content
 					}
+					if itemprop != "" && out.itemprop[itemprop] == "" {
+						out.itemprop[itemprop] = content
+					}
 				}
 			case "link":
 				rel := strings.ToLower(getAttr(n, "rel"))
@@ -149,8 +171,13 @@ func collectMetaTags(root *html.Node) parsedMeta {
 				if href != "" {
 					if strings.Contains(rel, "canonical") && out.canonicalHref == "" {
 						out.canonicalHref = href
+					} else if strings.Contains(rel, "image_src") && out.imageSrcHref == "" {
+						out.imageSrcHref = href
 					} else if (strings.Contains(rel, "apple-touch-icon") || rel == "icon" || rel == "shortcut icon") && out.iconHref == "" {
-						out.iconHref = href
+						// Prefer crisp PNG/WebP icons over raw .ico when both exist
+						if !strings.HasSuffix(strings.ToLower(href), ".ico") || strings.Contains(rel, "apple-touch-icon") {
+							out.iconHref = href
+						}
 					}
 				}
 			case "script":
@@ -170,29 +197,59 @@ func collectMetaTags(root *html.Node) parsedMeta {
 }
 
 func parseEmbeddedJSONMeta(raw string, out *parsedMeta) {
-	if raw == "" || len(raw) > 96*1024 {
+	if raw == "" || len(raw) > 160*1024 {
 		return
 	}
-	var payload map[string]any
+	var payload any
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		return
 	}
 	if out.jsonTitle == "" {
-		out.jsonTitle = findJSONString(payload, "headline", "name", "title")
+		out.jsonTitle = findJSONStringDeep(payload, 0, "headline", "name", "title")
 	}
 	if out.jsonDesc == "" {
-		out.jsonDesc = findJSONString(payload, "description")
+		out.jsonDesc = findJSONStringDeep(payload, 0, "description")
 	}
 	if out.jsonImage == "" {
-		out.jsonImage = findJSONString(payload, "image", "thumbnailUrl")
+		out.jsonImage = findJSONStringDeep(payload, 0, "image", "artwork", "cover", "coverUrl", "thumbnailUrl", "ogImage")
 	}
 }
 
-func findJSONString(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := m[k]; ok {
-			if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
-				return strings.TrimSpace(s)
+func findJSONStringDeep(v any, depth int, keys ...string) string {
+	if depth > 6 || v == nil {
+		return ""
+	}
+	switch node := v.(type) {
+	case map[string]any:
+		for _, k := range keys {
+			if raw, ok := node[k]; ok {
+				switch val := raw.(type) {
+				case string:
+					if t := strings.TrimSpace(val); t != "" {
+						return t
+					}
+				case map[string]any:
+					if s := findJSONStringDeep(val, depth+1, "url", "contentUrl", "src"); s != "" {
+						return s
+					}
+				case []any:
+					for _, elem := range val {
+						if s := findJSONStringDeep(elem, depth+1, "url", "contentUrl", "src"); s != "" {
+							return s
+						}
+					}
+				}
+			}
+		}
+		for _, child := range node {
+			if s := findJSONStringDeep(child, depth+1, keys...); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, elem := range node {
+			if s := findJSONStringDeep(elem, depth+1, keys...); s != "" {
+				return s
 			}
 		}
 	}
