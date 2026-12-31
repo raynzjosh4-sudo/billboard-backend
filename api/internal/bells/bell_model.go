@@ -12,29 +12,36 @@ const (
 	MaxPayloadRunes = 6144
 )
 
+type BellPollTally struct {
+	PollID          string `json:"poll_id"`
+	Counts          []int  `json:"counts"`
+	SelectedIndices []int  `json:"selected_indices"`
+}
+
 type BellRecord struct {
-	ID                     string `json:"id"`
-	SenderID               string `json:"sender_id"`
-	RecipientID            string `json:"recipient_id"`
-	SenderName             string `json:"sender_name"`
-	SenderHandle           string `json:"sender_handle"`
-	SenderAvatarURL        string `json:"sender_avatar_url"`
-	RecipientName          string `json:"recipient_name"`
-	RecipientHandle        string `json:"recipient_handle"`
-	RecipientAvatarURL     string `json:"recipient_avatar_url"`
-	Kind                   string `json:"kind"`
-	TargetID               string `json:"target_id"`
-	PayloadValue           string `json:"payload_value"`
-	Note                   string `json:"note"`
-	ParentBellID           string `json:"parent_bell_id,omitempty"`
-	ResponseState          string `json:"response_state"`
-	LinkedStatusID         string `json:"linked_status_id,omitempty"`
-	LinkedStatusCaption    string `json:"linked_status_caption,omitempty"`
-	LinkedStatusThumbURL   string `json:"linked_status_thumb_url,omitempty"`
-	LinkedStatusExpiresAt  int64  `json:"linked_status_expires_at_ms,omitempty"`
-	IsReceived             bool   `json:"is_received"`
-	CreatedAtMs            int64  `json:"created_at_ms"`
-	ExpiresAtMs            int64  `json:"expires_at_ms"`
+	ID                     string          `json:"id"`
+	SenderID               string          `json:"sender_id"`
+	RecipientID            string          `json:"recipient_id"`
+	SenderName             string          `json:"sender_name"`
+	SenderHandle           string          `json:"sender_handle"`
+	SenderAvatarURL        string          `json:"sender_avatar_url"`
+	RecipientName          string          `json:"recipient_name"`
+	RecipientHandle        string          `json:"recipient_handle"`
+	RecipientAvatarURL     string          `json:"recipient_avatar_url"`
+	Kind                   string          `json:"kind"`
+	TargetID               string          `json:"target_id"`
+	PayloadValue           string          `json:"payload_value"`
+	Note                   string          `json:"note"`
+	ParentBellID           string          `json:"parent_bell_id,omitempty"`
+	ResponseState          string          `json:"response_state"`
+	LinkedStatusID         string          `json:"linked_status_id,omitempty"`
+	LinkedStatusCaption    string          `json:"linked_status_caption,omitempty"`
+	LinkedStatusThumbURL   string          `json:"linked_status_thumb_url,omitempty"`
+	LinkedStatusExpiresAt  int64           `json:"linked_status_expires_at_ms,omitempty"`
+	IsReceived             bool            `json:"is_received"`
+	CreatedAtMs            int64           `json:"created_at_ms"`
+	ExpiresAtMs            int64           `json:"expires_at_ms"`
+	PollTallies            []BellPollTally `json:"poll_tallies,omitempty"`
 }
 
 type CreateBellRequest struct {

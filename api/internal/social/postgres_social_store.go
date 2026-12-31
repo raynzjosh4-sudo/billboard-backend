@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func (s *PostgresSocialStore) FollowUser(ctx context.Context, followerID, followeeID string) error {
@@ -338,6 +340,18 @@ func (s *PostgresSocialStore) queryFollowConnections(
 }
 
 func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error) {
+	return s.scanPublicProfile(ctx, viewerID, `u.id = $2`, targetID)
+}
+
+func (s *PostgresSocialStore) GetPublicProfileByUsername(ctx context.Context, viewerID, handle string) (PublicProfile, error) {
+	clean := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(handle)), "@")
+	if clean == "" {
+		return PublicProfile{}, pgx.ErrNoRows
+	}
+	return s.scanPublicProfile(ctx, viewerID, `LOWER(u.username) = $2`, clean)
+}
+
+func (s *PostgresSocialStore) scanPublicProfile(ctx context.Context, viewerID, whereClause string, arg string) (PublicProfile, error) {
 	var p PublicProfile
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.id, u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url,
@@ -349,13 +363,13 @@ func (s *PostgresSocialStore) GetPublicProfile(ctx context.Context, viewerID, ta
 		       COALESCE(uc.active_statuses_count, 0)
 		FROM users u
 		LEFT JOIN user_counters uc ON uc.user_id = u.id
-		WHERE u.id = $2`, viewerID, targetID).Scan(
+		WHERE `+whereClause, viewerID, arg).Scan(
 		&p.ID, &p.Username, &p.DisplayName, &p.Bio, &p.AvatarURL,
 		&p.CountryCode, &p.LocationLabel, &p.IsPublic, &p.IsAgent, &p.IsActive,
 		&p.IsFollowing, &p.FollowersCount, &p.FollowingCount, &p.ActiveStatuses,
 	)
 	if err == nil && s.flusher != nil {
-		delta := s.flusher.PendingUserDelta(targetID)
+		delta := s.flusher.PendingUserDelta(p.ID)
 		p.FollowersCount = max(0, p.FollowersCount+int(delta.Followers))
 		p.FollowingCount = max(0, p.FollowingCount+int(delta.Following))
 		p.ActiveStatuses = max(0, p.ActiveStatuses+int(delta.ActiveStatuses))

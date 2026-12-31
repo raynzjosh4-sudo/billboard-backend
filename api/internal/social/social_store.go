@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"billboard-backent/api/internal/platform/counters"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -67,6 +68,7 @@ type SocialStore interface {
 	ListFollowers(ctx context.Context, viewerID, targetID string, limit, offset int) ([]DiscoveredCreator, error)
 	ListFollowing(ctx context.Context, viewerID, targetID string, limit, offset int) ([]DiscoveredCreator, error)
 	GetPublicProfile(ctx context.Context, viewerID, targetID string) (PublicProfile, error)
+	GetPublicProfileByUsername(ctx context.Context, viewerID, username string) (PublicProfile, error)
 	GetAudienceLists(ctx context.Context, ownerID string) (excludedIDs []string, closeFriendIDs []string, err error)
 	ReplaceAudienceExclusions(ctx context.Context, ownerID string, excludedIDs []string) error
 	ReplaceCloseFriends(ctx context.Context, ownerID string, friendIDs []string) error
@@ -233,6 +235,10 @@ func (s *MemorySocialStore) ListFollowing(_ context.Context, _, _ string, _, _ i
 
 func (s *MemorySocialStore) GetPublicProfile(_ context.Context, _, targetID string) (PublicProfile, error) {
 	return PublicProfile{ID: targetID, IsPublic: true}, nil
+}
+
+func (s *MemorySocialStore) GetPublicProfileByUsername(_ context.Context, _, _ string) (PublicProfile, error) {
+	return PublicProfile{}, pgx.ErrNoRows
 }
 
 // PostgresSocialStore implements SocialStore against Supabase / standalone PostgreSQL.

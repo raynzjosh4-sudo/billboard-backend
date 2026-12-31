@@ -23,6 +23,7 @@ import (
 	statusactivity "billboard-backent/api/internal/status/activity"
 	statuscomments "billboard-backent/api/internal/status/comments"
 	statusfeed "billboard-backent/api/internal/status/feed"
+	statusinteractions "billboard-backent/api/internal/status/interactions"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
 )
@@ -42,9 +43,10 @@ func main() {
 		statusStore  statusmodel.StatusStore
 		socialStore  social.SocialStore
 		feedStore    statusfeed.FeedStore
-		commentStore  statuscomments.CommentStore
-		activityStore statusactivity.ActivityStore
-		notifStore    notifications.NotificationStore
+		commentStore     statuscomments.CommentStore
+		activityStore    statusactivity.ActivityStore
+		interactionStore statusinteractions.InteractionStore
+		notifStore       notifications.NotificationStore
 		linkStore     links.PreviewCacheStore
 		agentStore    agents.AgentStore
 		otpStore      emailauth.EmailOTPStore
@@ -81,6 +83,11 @@ func main() {
 		pgFeed.SetNotificationsStore(pgNotifs)
 		pgComments.SetNotificationsStore(pgNotifs)
 		pgActivity := statusactivity.NewPostgresActivityStore(pool)
+		pgInteractions := statusinteractions.NewPostgresInteractionStore(pool)
+		if err := pgInteractions.EnsureSchema(context.Background()); err != nil {
+			log.Error("interactions_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
 		flusher = counters.NewCounterFlusher(counters.NewPostgresCounterWriter(pool), log, counters.DefaultFlushInterval)
 		pgSocial.SetCounterFlusher(flusher)
 		pgFeed.SetCounterFlusher(flusher)
@@ -104,6 +111,7 @@ func main() {
 		feedStore = pgFeed
 		commentStore = pgComments
 		activityStore = pgActivity
+		interactionStore = pgInteractions
 		notifStore = pgNotifs
 		linkStore = pgLinks
 		agentStore = pgAgents
@@ -120,6 +128,7 @@ func main() {
 		feedStore = statusfeed.NewMemoryFeedStore()
 		commentStore = statuscomments.NewMemoryCommentStore()
 		activityStore = statusactivity.NewMemoryActivityStore()
+		interactionStore = statusinteractions.NewMemoryInteractionStore()
 		notifStore = notifications.NewMemoryNotificationStore()
 		linkStore = links.NewMemoryPreviewCacheStore()
 		agentStore = agents.NewMemoryAgentStore()
@@ -173,6 +182,7 @@ func main() {
 		Feed:           feedStore,
 		Comments:       commentStore,
 		Activity:       activityStore,
+		Interactions:   interactionStore,
 		Notifications:  notifStore,
 		Links:          linkStore,
 		AgentStore:     agentStore,

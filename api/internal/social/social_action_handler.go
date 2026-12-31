@@ -262,3 +262,46 @@ func (h *SocialActionHandler) GetPublicProfile(w http.ResponseWriter, r *http.Re
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"profile": p})
 }
+
+func (h *SocialActionHandler) GetProfileByUsername(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := session.RequireAuthenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+	rawHandle := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(chi.URLParam(r, "username"))), "@")
+	if rawHandle == "" || len(rawHandle) > 40 {
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_username", "Valid username is required")
+		return
+	}
+	p, err := h.store.GetPublicProfileByUsername(r.Context(), viewerID, rawHandle)
+	if err == nil && p.ID != "" {
+		httpkit.WriteJSON(w, http.StatusOK, map[string]any{"profile": p})
+		return
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not look up username")
+		return
+	}
+	if finder, ok := h.users.(interface {
+		FindUserByUsername(handle string) (profile.User, bool)
+	}); ok {
+		if u, found := finder.FindUserByUsername(rawHandle); found {
+			following, _ := h.store.IsFollowing(r.Context(), viewerID, u.ID)
+			httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+				"profile": PublicProfile{
+					ID:            u.ID,
+					Username:      u.Username,
+					DisplayName:   u.DisplayName,
+					Bio:           u.Bio,
+					AvatarURL:     u.AvatarURL,
+					CountryCode:   u.CountryCode,
+					LocationLabel: u.LocationLabel,
+					IsPublic:      u.IsPublic,
+					IsFollowing:   following,
+				},
+			})
+			return
+		}
+	}
+	httpkit.WriteError(w, http.StatusNotFound, "user_not_found", "User not found")
+}

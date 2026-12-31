@@ -1,6 +1,7 @@
 package statuslist
 
 import (
+	"context"
 	"net/http"
 
 	"billboard-backent/api/internal/auth/session"
@@ -10,12 +11,19 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+type StatusMetaHydrator func(ctx context.Context, viewerID string, statuses []statusmodel.Status)
+
 type ListStatusesHandler struct {
 	statuses statusmodel.StatusStore
+	hydrator StatusMetaHydrator
 }
 
 func NewListStatusesHandler(statuses statusmodel.StatusStore) *ListStatusesHandler {
 	return &ListStatusesHandler{statuses: statuses}
+}
+
+func (h *ListStatusesHandler) SetInteractionHydrator(fn StatusMetaHydrator) {
+	h.hydrator = fn
 }
 
 func (h *ListStatusesHandler) GetMyStatuses(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +35,9 @@ func (h *ListStatusesHandler) GetMyStatuses(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load your statuses")
 		return
+	}
+	if h.hydrator != nil && len(list) > 0 {
+		h.hydrator(r.Context(), userID, list)
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"statuses": list,
@@ -48,6 +59,9 @@ func (h *ListStatusesHandler) GetUserStatuses(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load statuses")
 		return
+	}
+	if h.hydrator != nil && len(list) > 0 {
+		h.hydrator(r.Context(), callerID, list)
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"statuses": list,

@@ -29,6 +29,7 @@ import (
 	statuscreate "billboard-backent/api/internal/status/create"
 	statusdelete "billboard-backent/api/internal/status/delete"
 	statusfeed "billboard-backent/api/internal/status/feed"
+	statusinteractions "billboard-backent/api/internal/status/interactions"
 	statuslist "billboard-backent/api/internal/status/list"
 	statusmedia "billboard-backent/api/internal/status/media"
 	statusmodel "billboard-backent/api/internal/status/model"
@@ -57,6 +58,7 @@ type RouterDependencies struct {
 	Feed           statusfeed.FeedStore
 	Comments       statuscomments.CommentStore
 	Activity       statusactivity.ActivityStore
+	Interactions   statusinteractions.InteractionStore
 	Notifications  notifications.NotificationStore
 	Links          links.PreviewCacheStore
 	LinkHTTPClient *http.Client
@@ -182,6 +184,10 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	if notifStore == nil {
 		notifStore = notifications.NewMemoryNotificationStore()
 	}
+	interactionStore := deps.Interactions
+	if interactionStore == nil {
+		interactionStore = statusinteractions.NewMemoryInteractionStore()
+	}
 	contactSync := contacts.NewContactSyncHandler(socialStore)
 	socialActions := social.NewSocialActionHandler(socialStore, deps.Users)
 	socialActions.SetNotificationsStore(notifStore)
@@ -189,6 +195,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	statusFeed := statusfeed.NewStatusFeedHandler(feedStore, socialStore, deps.Users)
 	commentHandler := statuscomments.NewCommentHandler(commentStore)
 	activityHandler := statusactivity.NewActivityHandler(activityStore)
+	interactionHandler := statusinteractions.NewInteractionHandler(interactionStore, statusStore, socialStore, deps.Users, notifStore)
 	notifHandler := notifications.NewNotificationHandler(notifStore)
 	linkPreviewHandler := links.NewLinkPreviewHandler(deps.Links, deps.LinkHTTPClient)
 	googleSignIn.SetLoginAlerts(deps.EmailSender, notifStore)
@@ -196,6 +203,41 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	verifyPhoneCode.SetLoginAlerts(deps.EmailSender, notifStore)
 	userSettings := usersettings.NewUserSettingsHandler(deps.Users, deps.Sessions, socialStore)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
+	statusFeed.SetInteractionHydrator(func(ctx context.Context, viewerID string, groups []statusfeed.FeedAuthorGroup) {
+		ptrs := make([]*statusmodel.Status, 0)
+		for gi := range groups {
+			for si := range groups[gi].Statuses {
+				ptrs = append(ptrs, &groups[gi].Statuses[si].Status)
+			}
+		}
+		_ = interactionStore.HydrateStatusMetas(ctx, viewerID, ptrs)
+	})
+	listStatuses.SetInteractionHydrator(func(ctx context.Context, viewerID string, list []statusmodel.Status) {
+		ptrs := make([]*statusmodel.Status, len(list))
+		for i := range list {
+			ptrs[i] = &list[i]
+		}
+		_ = interactionStore.HydrateStatusMetas(ctx, viewerID, ptrs)
+	})
+	listBells.SetPollTallyProvider(func(ctx context.Context, viewerID string, bellIDs []string) map[string][]bells.BellPollTally {
+		raw, err := interactionStore.ListBellPollTallies(ctx, viewerID, bellIDs)
+		if err != nil || len(raw) == 0 {
+			return nil
+		}
+		out := make(map[string][]bells.BellPollTally, len(raw))
+		for bid, list := range raw {
+			converted := make([]bells.BellPollTally, 0, len(list))
+			for _, t := range list {
+				converted = append(converted, bells.BellPollTally{
+					PollID:          t.PollID,
+					Counts:          t.Counts,
+					SelectedIndices: t.SelectedIndices,
+				})
+			}
+			out[bid] = converted
+		}
+		return out
+	})
 	deleteStatus := statusdelete.NewDeleteStatusHandler(statusStore, erlangBells.ExpireStatusBellsAsync)
 	agentTick, agentHooks := buildAgentSimulation(
 		deps, statusStore, commentStore, erlangBells, socialStore, notifStore,
@@ -274,6 +316,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Get("/me/bells/unread-count", listBells.GetMyUnreadCount)
 			protected.Post("/bells/{bellID}/accept", respondBell.AcceptBell)
 			protected.Post("/bells/{bellID}/reply", respondBell.ReplyBell)
+			protected.Post("/bells/{bellID}/vote", interactionHandler.VoteBellPoll)
 			protected.Post("/contacts/sync", contactSync.SyncHashedContacts)
 			protected.Get("/contacts/matches", contactSync.ListSyncedContacts)
 			protected.Delete("/contacts", contactSync.ClearSyncedContacts)
@@ -285,6 +328,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Delete("/users/{userID}/mute", socialActions.UnmuteUser)
 			protected.Patch("/me/interests", socialActions.UpdateInterests)
 			protected.Get("/users/discover", socialActions.DiscoverCreators)
+			protected.Get("/users/by-username/{username}", socialActions.GetProfileByUsername)
 			protected.Get("/users/{userID}/followers", socialActions.GetFollowers)
 			protected.Get("/users/{userID}/following", socialActions.GetFollowing)
 			protected.Get("/users/{userID}", socialActions.GetPublicProfile)
@@ -300,6 +344,9 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			protected.Delete("/comments/{commentID}", commentHandler.DeleteComment)
 			protected.Post("/comments/{commentID}/report", commentHandler.ReportComment)
 			protected.Get("/statuses/{statusID}/activity", activityHandler.GetStatusActivity)
+			protected.Post("/statuses/{statusID}/polls/{stickerID}/vote", interactionHandler.VoteStatusPoll)
+			protected.Post("/statuses/{statusID}/questions/{stickerID}/answer", interactionHandler.AnswerQuestion)
+			protected.Get("/statuses/{statusID}/questions/{stickerID}/answers", interactionHandler.ListQuestionAnswers)
 			protected.Get("/me/statuses/viewers", activityHandler.GetMyActiveViewers)
 			protected.Get("/me/notifications", notifHandler.ListMyNotifications)
 			protected.Get("/me/notifications/unread-count", notifHandler.GetUnreadCount)

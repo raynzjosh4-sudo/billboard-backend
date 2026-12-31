@@ -1,6 +1,7 @@
 package statusfeed
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,14 +13,21 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+type FeedMetaHydrator func(ctx context.Context, viewerID string, groups []FeedAuthorGroup)
+
 type StatusFeedHandler struct {
-	feed   FeedStore
-	social social.SocialStore
-	users  profile.UserStore
+	feed     FeedStore
+	social   social.SocialStore
+	users    profile.UserStore
+	hydrator FeedMetaHydrator
 }
 
 func NewStatusFeedHandler(feed FeedStore, socialStore social.SocialStore, users profile.UserStore) *StatusFeedHandler {
 	return &StatusFeedHandler{feed: feed, social: socialStore, users: users}
+}
+
+func (h *StatusFeedHandler) SetInteractionHydrator(fn FeedMetaHydrator) {
+	h.hydrator = fn
 }
 
 func (h *StatusFeedHandler) GetUpdatesFeed(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +76,9 @@ func (h *StatusFeedHandler) GetUpdatesFeed(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not load status feed")
 		return
+	}
+	if h.hydrator != nil && len(groups) > 0 {
+		h.hydrator(r.Context(), viewerID, groups)
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"tab":         tab,

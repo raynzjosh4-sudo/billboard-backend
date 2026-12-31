@@ -3,6 +3,7 @@ package profile
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -278,7 +279,25 @@ func (s *MemoryUserStore) updateField(userID string, mutate func(*User)) (User, 
 	mutate(&u)
 	u.UpdatedAt = time.Now().UTC()
 	s.usersByID[userID] = u
+	if u.Username != "" {
+		s.usernames[strings.ToLower(u.Username)] = struct{}{}
+	}
 	return u, nil
+}
+
+func (s *MemoryUserStore) FindUserByUsername(handle string) (User, bool) {
+	clean := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(handle)), "@")
+	if clean == "" {
+		return User{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range s.usersByID {
+		if strings.ToLower(strings.TrimSpace(u.Username)) == clean {
+			return u, true
+		}
+	}
+	return User{}, false
 }
 
 func (s *MemoryUserStore) uniqueUsernameLocked(base string) string {
