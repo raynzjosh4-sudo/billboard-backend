@@ -8,8 +8,8 @@ const (
 	KindPing             = "ping"
 	KindAcceptedResponse = "accepted_response"
 
-	MaxNoteRunes    = 280
-	MaxPayloadRunes = 280
+	MaxNoteRunes    = 3072
+	MaxPayloadRunes = 6144
 )
 
 type BellRecord struct {
