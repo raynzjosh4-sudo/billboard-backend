@@ -84,7 +84,7 @@ func (h *ActivityHandler) GetMyActiveViewers(w http.ResponseWriter, r *http.Requ
 
 func isAllowedFilter(filter string) bool {
 	switch filter {
-	case "", "all", "view", "reaction", "comment", "reply", "share":
+	case "", "all", "view", "reaction", "comment", "reply", "share", "save":
 		return true
 	default:
 		return false

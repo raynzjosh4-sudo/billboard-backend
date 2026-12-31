@@ -61,6 +61,7 @@ func (s *MemoryUserStore) UpsertGoogleUser(_ context.Context, id GoogleIdentity)
 		AllowComments:      true,
 		AllowReactions:     true,
 		ShowLocation:       true,
+		SaveAudience:       "everyone",
 		LoginAlertsEnabled: true,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -92,6 +93,7 @@ func (s *MemoryUserStore) UpsertEmailUser(_ context.Context, emailAddress, displ
 		AllowComments:      true,
 		AllowReactions:     true,
 		ShowLocation:       true,
+		SaveAudience:       "everyone",
 		LoginAlertsEnabled: true,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -126,6 +128,7 @@ func (s *MemoryUserStore) UpsertPhoneUser(_ context.Context, phoneE164, countryC
 		AllowComments:      true,
 		AllowReactions:     true,
 		ShowLocation:       true,
+		SaveAudience:       "everyone",
 		LoginAlertsEnabled: true,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -193,6 +196,9 @@ func (s *MemoryUserStore) UpdateUserPrivacySettings(_ context.Context, userID st
 		u.AllowComments = in.AllowComments
 		u.AllowReactions = in.AllowReactions
 		u.ShowLocation = in.ShowLocation
+		if in.SaveAudience != "" {
+			u.SaveAudience = in.SaveAudience
+		}
 	})
 }
 

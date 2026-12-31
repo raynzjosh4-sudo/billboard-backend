@@ -1,0 +1,2 @@
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS save_audience TEXT NOT NULL DEFAULT 'everyone';

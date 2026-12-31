@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	emailauth "billboard-backent/api/internal/auth/email"
@@ -193,6 +194,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	socialActions.SetNotificationsStore(notifStore)
 	createBell.SetNotificationsStore(notifStore)
 	statusFeed := statusfeed.NewStatusFeedHandler(feedStore, socialStore, deps.Users)
+	statusFeed.SetStatusStore(statusStore)
+	statusFeed.SetNotificationsStore(notifStore)
 	commentHandler := statuscomments.NewCommentHandler(commentStore)
 	activityHandler := statusactivity.NewActivityHandler(activityStore)
 	interactionHandler := statusinteractions.NewInteractionHandler(interactionStore, statusStore, socialStore, deps.Users, notifStore)
@@ -218,6 +221,27 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			ptrs[i] = &list[i]
 		}
 		_ = interactionStore.HydrateStatusMetas(ctx, viewerID, ptrs)
+	})
+	listStatuses.SetSavePolicyHydrator(func(ctx context.Context, viewerID, ownerID string, list []statusmodel.Status) {
+		owner, err := deps.Users.GetUserByID(ctx, ownerID)
+		saveAud := "everyone"
+		if err == nil && owner.SaveAudience != "" {
+			saveAud = owner.SaveAudience
+		}
+		var isFollowing, isCloseFriend, isExcluded bool
+		if viewerID != ownerID && socialStore != nil {
+			isFollowing, _ = socialStore.IsFollowing(ctx, viewerID, ownerID)
+			excluded, friends, listErr := socialStore.GetAudienceLists(ctx, ownerID)
+			if listErr == nil {
+				isExcluded = slices.Contains(excluded, viewerID)
+				isCloseFriend = slices.Contains(friends, viewerID)
+			}
+		}
+		allowed := statusmodel.ComputeCanSave(ownerID, viewerID, saveAud, isFollowing, isCloseFriend, isExcluded)
+		for i := range list {
+			list[i].SaveAudience = saveAud
+			list[i].CanSave = allowed
+		}
 	})
 	listBells.SetPollTallyProvider(func(ctx context.Context, viewerID string, bellIDs []string) map[string][]bells.BellPollTally {
 		raw, err := interactionStore.ListBellPollTallies(ctx, viewerID, bellIDs)

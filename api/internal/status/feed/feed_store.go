@@ -3,6 +3,7 @@ package statusfeed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -42,6 +43,8 @@ type FeedStatusItem struct {
 	ViewedByMe        bool   `json:"viewed_by_me"`
 	ReasonLabel       string `json:"reason_label"`
 }
+
+var ErrSaveNotAllowed = errors.New("status save not allowed")
 
 type FeedStore interface {
 	ListFeedGroups(ctx context.Context, viewerID, viewerCountry, tab string, interests []string, limit, offset int) ([]FeedAuthorGroup, bool, error)
@@ -117,8 +120,11 @@ func (s *PostgresFeedStore) ListFeedGroups(
 		       COALESCE(sc.distribution_stage, st.distribution_stage, 'initial_test'),
 		       u.username, u.display_name, COALESCE(u.bio, ''), u.avatar_url, u.country_code, u.location_label, u.is_public,
 		       COALESCE(u.is_agent, FALSE),
+		       COALESCE(u.save_audience, 'everyone'),
 		       COALESCE(u.last_active_at > NOW() - INTERVAL '5 minutes', FALSE) AS is_active,
 		       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id) AS is_following,
+		       EXISTS(SELECT 1 FROM close_friends cf WHERE cf.owner_user_id = u.id AND cf.friend_user_id = $1) AS is_close_friend,
+		       EXISTS(SELECT 1 FROM audience_exclusions ae WHERE ae.owner_user_id = u.id AND ae.excluded_user_id = $1) AS is_excluded,
 		       EXISTS(SELECT 1 FROM user_contact_hashes ch
 		               WHERE ch.owner_user_id = $1
 		                 AND (ch.contact_hash = u.phone_hash OR ch.contact_hash = u.email_hash)) AS from_contacts,
@@ -166,8 +172,8 @@ func (s *PostgresFeedStore) ListFeedGroups(
 	order := make([]string, 0)
 	for rows.Next() {
 		var item FeedStatusItem
-		var authorUsername, authorDisplay, authorBio, authorAvatar, authorCountry, authorLoc string
-		var authorPublic, authorAgent, authorActive, isFollowing, fromContacts bool
+		var authorUsername, authorDisplay, authorBio, authorAvatar, authorCountry, authorLoc, saveAudience string
+		var authorPublic, authorAgent, authorActive, isFollowing, isCloseFriend, isExcluded, fromContacts bool
 		var mutualCount int
 		if err := rows.Scan(
 			&item.ID, &item.UserID, &item.Kind, &item.Caption, &item.MediaURL, &item.ThumbURL, &item.HLSURL,
@@ -177,11 +183,13 @@ func (s *PostgresFeedStore) ListFeedGroups(
 			&item.SharesCount, &item.RepliesCount,
 			&item.CreatedAt, &item.ExpiresAt,
 			&item.Topic, &item.LanguageCode, &item.DistributionStage,
-			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic, &authorAgent, &authorActive,
-			&isFollowing, &fromContacts, &mutualCount, &item.ViewedByMe,
+			&authorUsername, &authorDisplay, &authorBio, &authorAvatar, &authorCountry, &authorLoc, &authorPublic, &authorAgent, &saveAudience, &authorActive,
+			&isFollowing, &isCloseFriend, &isExcluded, &fromContacts, &mutualCount, &item.ViewedByMe,
 		); err != nil {
 			return nil, false, err
 		}
+		item.SaveAudience = saveAudience
+		item.CanSave = statusmodel.ComputeCanSave(item.UserID, viewerID, saveAudience, isFollowing, isCloseFriend, isExcluded)
 		if s.flusher != nil {
 			d := s.flusher.PendingStatusDelta(item.ID)
 			item.ViewsCount = max(0, item.ViewsCount+int(d.UniqueViewers))
@@ -348,6 +356,35 @@ func (s *PostgresFeedStore) RecordSignal(ctx context.Context, viewerID, statusID
 			VALUES ($1, $2, 'share', '')`, statusID, viewerID)
 		if s.flusher != nil {
 			s.flusher.AddStatusDelta(statusID, counters.StatusDelta{Shares: 1})
+		}
+		return nil
+	case "save":
+		var saveAud string
+		var isFollowing, isCloseFriend, isExcluded bool
+		permErr := s.pool.QueryRow(ctx, `
+			SELECT COALESCE(u.save_audience, 'everyone'),
+			       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = $2 AND f.followee_id = u.id),
+			       EXISTS(SELECT 1 FROM close_friends cf WHERE cf.owner_user_id = u.id AND cf.friend_user_id = $2),
+			       EXISTS(SELECT 1 FROM audience_exclusions ae WHERE ae.owner_user_id = u.id AND ae.excluded_user_id = $2)
+			FROM users u WHERE u.id = $1`, ownerID, viewerID).Scan(&saveAud, &isFollowing, &isCloseFriend, &isExcluded)
+		if permErr == nil && !statusmodel.ComputeCanSave(ownerID, viewerID, saveAud, isFollowing, isCloseFriend, isExcluded) {
+			return ErrSaveNotAllowed
+		}
+		_, _ = s.pool.Exec(ctx, `
+			INSERT INTO status_activity (status_id, actor_id, action_type, detail_text)
+			SELECT $1, $2, 'save', ''
+			WHERE NOT EXISTS (
+				SELECT 1 FROM status_activity
+				WHERE status_id = $1 AND actor_id = $2 AND action_type = 'save'
+			)`, statusID, viewerID)
+		if s.notifs != nil && ownerID != "" && ownerID != viewerID {
+			_ = s.notifs.EmitNotification(ctx, notifications.EmitInput{
+				RecipientID: ownerID,
+				ActorID:     viewerID,
+				Type:        "status_save",
+				StatusID:    statusID,
+				Body:        "saved your status to gallery",
+			})
 		}
 		return nil
 	case "profile_visit":

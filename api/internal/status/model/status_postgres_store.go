@@ -227,5 +227,6 @@ func scanStatus(row pgx.Row) (Status, error) {
 		&st.IdempotencyKey, &st.StatusState, &st.ViewsCount, &st.ReactionsCount,
 		&st.CommentsCount, &st.SharesCount, &st.RepliesCount, &st.CreatedAt, &st.ExpiresAt,
 	)
+	st.CanSave = true
 	return st, err
 }

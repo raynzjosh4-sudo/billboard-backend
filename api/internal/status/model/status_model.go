@@ -29,6 +29,29 @@ const (
 	StatusTTL = 24 * time.Hour
 )
 
+// ComputeCanSave evaluates whether viewerID is permitted to download or save a status owned by ownerID.
+func ComputeCanSave(
+	ownerID, viewerID, saveAudience string,
+	isFollowing, isCloseFriend, isExcluded bool,
+) bool {
+	if ownerID != "" && ownerID == viewerID {
+		return true
+	}
+	if isExcluded {
+		return false
+	}
+	switch saveAudience {
+	case "nobody", "only_me", "off", "none":
+		return false
+	case "close_friends":
+		return isCloseFriend
+	case "followers", "followers_except":
+		return isFollowing
+	default:
+		return true
+	}
+}
+
 type Status struct {
 	ID              string          `json:"id"`
 	UserID          string          `json:"user_id"`
@@ -54,6 +77,8 @@ type Status struct {
 	CommentsCount   int             `json:"comments_count"`
 	SharesCount     int             `json:"shares_count"`
 	RepliesCount    int             `json:"replies_count"`
+	SaveAudience    string          `json:"save_audience,omitempty"`
+	CanSave         bool            `json:"can_save"`
 	CreatedAt       time.Time       `json:"created_at"`
 	ExpiresAt       time.Time       `json:"expires_at"`
 }

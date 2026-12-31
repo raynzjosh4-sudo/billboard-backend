@@ -71,8 +71,8 @@ func (s *PostgresNotificationStore) EmitNotification(ctx context.Context, in Emi
 	statusArg := uuidOrNil(in.StatusID)
 	commentArg := uuidOrNil(in.CommentID)
 
-	// Deduplicate repeatable events so changing an emoji or re-liking never spams the inbox.
-	if in.Type == "status_reaction" || in.Type == "comment_like" || in.Type == "follow" {
+	// Deduplicate repeatable events so changing an emoji, saving twice, or re-liking never spams the inbox.
+	if in.Type == "status_reaction" || in.Type == "comment_like" || in.Type == "follow" || in.Type == "status_save" {
 		tag, err := s.pool.Exec(ctx, `
 			UPDATE notifications
 			SET body = $4, emoji = $5, is_read = FALSE, created_at = NOW()

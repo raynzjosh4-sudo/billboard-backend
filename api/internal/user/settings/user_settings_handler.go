@@ -34,6 +34,7 @@ func (h *UserSettingsHandler) UpdatePrivacy(w http.ResponseWriter, r *http.Reque
 		AllowComments   *bool  `json:"allow_comments"`
 		AllowReactions  *bool  `json:"allow_reactions"`
 		ShowLocation    *bool  `json:"show_location"`
+		SaveAudience    string `json:"save_audience"`
 	}
 	if !httpkit.DecodeJSON(w, r, &req) {
 		return
@@ -78,6 +79,24 @@ func (h *UserSettingsHandler) UpdatePrivacy(w http.ResponseWriter, r *http.Reque
 	if req.ShowLocation != nil {
 		showLoc = *req.ShowLocation
 	}
+	saveAud := strings.ToLower(strings.TrimSpace(req.SaveAudience))
+	switch saveAud {
+	case "":
+		saveAud = strings.ToLower(strings.TrimSpace(current.SaveAudience))
+		if saveAud == "" {
+			saveAud = "everyone"
+		}
+	case "nobody", "only_me", "off", "none":
+		saveAud = "nobody"
+	case "close_friends":
+	case "followers", "followers_except":
+		saveAud = "followers"
+	case "everyone", "public", "all":
+		saveAud = "everyone"
+	default:
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid_save_audience", "Save permission must be nobody, close_friends, followers, or everyone")
+		return
+	}
 
 	updated, err := h.users.UpdateUserPrivacySettings(r.Context(), userID, profile.PrivacySettingsInput{
 		IsPublic:        isPub,
@@ -85,6 +104,7 @@ func (h *UserSettingsHandler) UpdatePrivacy(w http.ResponseWriter, r *http.Reque
 		AllowComments:   allowComments,
 		AllowReactions:  allowReactions,
 		ShowLocation:    showLoc,
+		SaveAudience:    saveAud,
 	})
 	if err != nil {
 		httpkit.WriteError(w, http.StatusInternalServerError, "db_error", "Could not save privacy settings")

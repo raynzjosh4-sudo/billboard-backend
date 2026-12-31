@@ -25,7 +25,7 @@ func (s *MemoryNotificationStore) EmitNotification(_ context.Context, in EmitInp
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if in.Type == "status_reaction" || in.Type == "comment_like" || in.Type == "follow" {
+	if in.Type == "status_reaction" || in.Type == "comment_like" || in.Type == "follow" || in.Type == "status_save" {
 		for i := range s.items {
 			it := &s.items[i]
 			if it.RecipientID == in.RecipientID && it.ActorID == in.ActorID &&

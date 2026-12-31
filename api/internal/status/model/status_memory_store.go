@@ -70,6 +70,7 @@ func (s *MemoryStatusStore) CreateStatus(_ context.Context, in CreateStatusInput
 		MediaItemsJSON:  items,
 		IdempotencyKey:  in.IdempotencyKey,
 		StatusState:     StateActive,
+		CanSave:         true,
 		CreatedAt:       now,
 		ExpiresAt:       in.ExpiresAt,
 	}

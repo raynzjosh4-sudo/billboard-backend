@@ -199,3 +199,136 @@ func TestPrivacySettingsLoginAlertsSessionsAccountDataAndNotifDeletion(t *testin
 		t.Fatalf("expected 200 on presence heartbeat, got %d: %s", presRec.Code, presRec.Body.String())
 	}
 }
+
+func TestStatusSavePermissionAndNotification(t *testing.T) {
+	sender := &fakeEmailSender{}
+	notifStore := notifications.NewMemoryNotificationStore()
+	srv := buildProductionFeaturesTestRouter(sender, notifStore)
+
+	signInOwner := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/auth/google",
+		bytes.NewBufferString(`{"id_token":"mock:owner@billboard.app:Owner","device_id":"dev-o"}`),
+	)
+	recOwner := httptest.NewRecorder()
+	srv.ServeHTTP(recOwner, signInOwner)
+	var ownerAuth session.AuthResponse
+	_ = json.Unmarshal(recOwner.Body.Bytes(), &ownerAuth)
+
+	signInViewer := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/auth/google",
+		bytes.NewBufferString(`{"id_token":"mock:viewer@billboard.app:Viewer","device_id":"dev-v"}`),
+	)
+	recViewer := httptest.NewRecorder()
+	srv.ServeHTTP(recViewer, signInViewer)
+	var viewerAuth session.AuthResponse
+	_ = json.Unmarshal(recViewer.Body.Bytes(), &viewerAuth)
+
+	// Owner creates a status.
+	stReq := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/statuses",
+		bytes.NewBufferString(`{"kind":"text","caption":"Hello world","audience":"public","dominant_color":"#1877F2","meta_json":{"bg_color":"#1877F2"}}`),
+	)
+	stReq.Header.Set("Authorization", "Bearer "+ownerAuth.Tokens.AccessToken)
+	stRec := httptest.NewRecorder()
+	srv.ServeHTTP(stRec, stReq)
+	if stRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating status, got %d: %s", stRec.Code, stRec.Body.String())
+	}
+	var stResp struct {
+		Status statusmodel.Status `json:"status"`
+	}
+	_ = json.Unmarshal(stRec.Body.Bytes(), &stResp)
+
+	// 1. Invalid save_audience returns 400.
+	badPriv := httptest.NewRequest(
+		http.MethodPatch,
+		"/v1/me/privacy",
+		bytes.NewBufferString(`{"save_audience":"invalid_mode"}`),
+	)
+	badPriv.Header.Set("Authorization", "Bearer "+ownerAuth.Tokens.AccessToken)
+	badRec := httptest.NewRecorder()
+	srv.ServeHTTP(badRec, badPriv)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid save_audience, got %d", badRec.Code)
+	}
+
+	// 2. Owner sets save_audience=nobody; viewer cannot save (can_save=false, save signal returns 403).
+	nobodyReq := httptest.NewRequest(
+		http.MethodPatch,
+		"/v1/me/privacy",
+		bytes.NewBufferString(`{"save_audience":"nobody"}`),
+	)
+	nobodyReq.Header.Set("Authorization", "Bearer "+ownerAuth.Tokens.AccessToken)
+	srv.ServeHTTP(httptest.NewRecorder(), nobodyReq)
+
+	listReq := httptest.NewRequest(http.MethodGet, "/v1/users/"+ownerAuth.User.ID+"/statuses", nil)
+	listReq.Header.Set("Authorization", "Bearer "+viewerAuth.Tokens.AccessToken)
+	listRec := httptest.NewRecorder()
+	srv.ServeHTTP(listRec, listReq)
+	var listResp struct {
+		Statuses []statusmodel.Status `json:"statuses"`
+	}
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listResp)
+	if len(listResp.Statuses) != 1 || listResp.Statuses[0].CanSave || listResp.Statuses[0].SaveAudience != "nobody" {
+		t.Fatalf("expected can_save=false & save_audience=nobody, got %+v", listResp.Statuses)
+	}
+
+	saveDenied := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/statuses/"+stResp.Status.ID+"/signal",
+		bytes.NewBufferString(`{"action":"save"}`),
+	)
+	saveDenied.Header.Set("Authorization", "Bearer "+viewerAuth.Tokens.AccessToken)
+	saveDeniedRec := httptest.NewRecorder()
+	srv.ServeHTTP(saveDeniedRec, saveDenied)
+	if saveDeniedRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when save_audience=nobody, got %d: %s", saveDeniedRec.Code, saveDeniedRec.Body.String())
+	}
+
+	// 3. Owner sets save_audience=followers, viewer follows owner -> save succeeds & emits status_save notification.
+	followersReq := httptest.NewRequest(
+		http.MethodPatch,
+		"/v1/me/privacy",
+		bytes.NewBufferString(`{"save_audience":"followers"}`),
+	)
+	followersReq.Header.Set("Authorization", "Bearer "+ownerAuth.Tokens.AccessToken)
+	srv.ServeHTTP(httptest.NewRecorder(), followersReq)
+
+	followReq := httptest.NewRequest(http.MethodPost, "/v1/users/"+ownerAuth.User.ID+"/follow", nil)
+	followReq.Header.Set("Authorization", "Bearer "+viewerAuth.Tokens.AccessToken)
+	srv.ServeHTTP(httptest.NewRecorder(), followReq)
+
+	saveAllowed := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/statuses/"+stResp.Status.ID+"/signal",
+		bytes.NewBufferString(`{"action":"save"}`),
+	)
+	saveAllowed.Header.Set("Authorization", "Bearer "+viewerAuth.Tokens.AccessToken)
+	saveAllowedRec := httptest.NewRecorder()
+	srv.ServeHTTP(saveAllowedRec, saveAllowed)
+	if saveAllowedRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 saving status for follower, got %d: %s", saveAllowedRec.Code, saveAllowedRec.Body.String())
+	}
+
+	ownerNotifs := httptest.NewRequest(http.MethodGet, "/v1/me/notifications", nil)
+	ownerNotifs.Header.Set("Authorization", "Bearer "+ownerAuth.Tokens.AccessToken)
+	ownerNotifsRec := httptest.NewRecorder()
+	srv.ServeHTTP(ownerNotifsRec, ownerNotifs)
+	var notifResp struct {
+		Notifications []notifications.Notification `json:"notifications"`
+	}
+	_ = json.Unmarshal(ownerNotifsRec.Body.Bytes(), &notifResp)
+	foundSave := false
+	for _, n := range notifResp.Notifications {
+		if n.Type == "status_save" && n.StatusID == stResp.Status.ID && n.ActorID == viewerAuth.User.ID {
+			foundSave = true
+			break
+		}
+	}
+	if !foundSave {
+		t.Fatalf("expected status_save notification for owner, got %+v", notifResp.Notifications)
+	}
+}
