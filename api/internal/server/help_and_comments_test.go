@@ -204,3 +204,47 @@ func TestNotificationsRoutesMemoryStore(t *testing.T) {
 		t.Fatalf("POST read-all failed: %d %s", readAllRec.Code, readAllRec.Body.String())
 	}
 }
+
+func TestPublicWebContentEndpoints(t *testing.T) {
+	router := BuildHTTPRouter(RouterDependencies{
+		Config: config.Config{
+			Port:                "8080",
+			RequestTimeout:      10 * time.Second,
+			GlobalRatePerMinute: 100,
+			AuthRatePerMinute:   50,
+		},
+		Tokens: session.NewJWTTokenManager("test-secret-key-at-least-32-chars!!", time.Hour, 24*time.Hour),
+	})
+
+	for _, tc := range []struct {
+		path     string
+		contains string
+	}{
+		{"/v1/public/web-content", `"terms"`},
+		{"/v1/public/help", `"video-studio"`},
+		{"/v1/public/help/bells", `"How Bells &amp; Pings work"`},
+		{"/v1/public/help/music", `"creamchart-music"`},
+		{"/v1/public/docs", `"privacy"`},
+		{"/v1/public/docs/terms", `"Terms of Service"`},
+		{"/v1/public/docs/privacy", `"Privacy Policy"`},
+		{"/v1/public/docs/community-guidelines", `"Community Guidelines"`},
+		{"/v1/public/docs/cookies-storage", `"Cookies, Local Cache`},
+		{"/v1/public/docs/copyright-dmca", `"Copyright &amp; IP Policy`},
+		{"/v1/public/docs/delete-account", `"Delete Your Billboard Account"`},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d (%s)", tc.path, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("GET %s: missing Access-Control-Allow-Origin: *", tc.path)
+		}
+		// json.Marshal escapes '&' as \u0026 in Go strings unless unchecked; verify plain substring or escaped.
+		body := strings.ReplaceAll(rec.Body.String(), `\u0026`, `&amp;`)
+		if !strings.Contains(body, tc.contains) && !strings.Contains(rec.Body.String(), strings.ReplaceAll(tc.contains, `&amp;`, `&`)) {
+			t.Fatalf("GET %s: expected body to contain %q, got len=%d", tc.path, tc.contains, rec.Body.Len())
+		}
+	}
+}

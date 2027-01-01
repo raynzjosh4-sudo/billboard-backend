@@ -26,6 +26,7 @@ import (
 	statusinteractions "billboard-backent/api/internal/status/interactions"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
+	"billboard-backent/api/internal/webcontent"
 )
 
 func main() {
@@ -48,8 +49,9 @@ func main() {
 		interactionStore statusinteractions.InteractionStore
 		notifStore       notifications.NotificationStore
 		linkStore     links.PreviewCacheStore
-		agentStore    agents.AgentStore
-		otpStore      emailauth.EmailOTPStore
+		agentStore      agents.AgentStore
+		webContentStore webcontent.WebContentStore
+		otpStore        emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
 		flusher      *counters.CounterFlusher
 		pingDB       func(ctx context.Context) error
@@ -104,6 +106,11 @@ func main() {
 			log.Error("agents_schema_init_failed", "error", err.Error())
 			os.Exit(1)
 		}
+		pgWebContent := webcontent.NewPostgresWebContentStore(pool)
+		if err := pgWebContent.EnsureSchemaAndSeed(context.Background()); err != nil {
+			log.Error("web_content_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
 		userStore = pgUsers
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = pgStatus
@@ -115,6 +122,7 @@ func main() {
 		notifStore = pgNotifs
 		linkStore = pgLinks
 		agentStore = pgAgents
+		webContentStore = pgWebContent
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -132,6 +140,7 @@ func main() {
 		notifStore = notifications.NewMemoryNotificationStore()
 		linkStore = links.NewMemoryPreviewCacheStore()
 		agentStore = agents.NewMemoryAgentStore()
+		webContentStore = webcontent.NewMemoryWebContentStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
 		closeDB = func() {}
@@ -186,6 +195,7 @@ func main() {
 		Notifications:  notifStore,
 		Links:          linkStore,
 		AgentStore:     agentStore,
+		WebContent:     webContentStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,
 		Tokens:         tokens,

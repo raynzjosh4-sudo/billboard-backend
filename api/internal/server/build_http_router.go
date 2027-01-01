@@ -44,6 +44,7 @@ import (
 	"billboard-backent/api/internal/user/profile"
 	usersettings "billboard-backent/api/internal/user/settings"
 	"billboard-backent/api/internal/user/username"
+	"billboard-backent/api/internal/webcontent"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -64,6 +65,7 @@ type RouterDependencies struct {
 	Links          links.PreviewCacheStore
 	LinkHTTPClient *http.Client
 	AgentStore     agents.AgentStore
+	WebContent     webcontent.WebContentStore
 	AgentLLM       agents.LLMGenerator
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
@@ -103,7 +105,8 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 		})
 	})
 
-	helpHandler := help.NewHelpHandler()
+	helpHandler := help.NewHelpHandler(deps.WebContent)
+	webContentHandler := webcontent.NewWebContentHandler(deps.WebContent)
 	r.Get("/help", helpHandler.ServeIndex)
 	r.Get("/help/{topic}", helpHandler.ServeTopic)
 
@@ -298,6 +301,18 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 
 	r.Route("/v1", func(v1 chi.Router) {
 		v1.Use(globalLimiter.LimitRequests)
+
+		v1.Route("/public", func(pub chi.Router) {
+			pub.Use(webcontent.ApplyPublicCORS)
+			pub.Options("/*", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})
+			pub.Get("/web-content", webContentHandler.HandleGetFullBundle)
+			pub.Get("/help", webContentHandler.HandleListHelp)
+			pub.Get("/help/{slug}", webContentHandler.HandleGetHelpArticle)
+			pub.Get("/docs", webContentHandler.HandleListDocs)
+			pub.Get("/docs/{slug}", webContentHandler.HandleGetDoc)
+		})
 
 		v1.Route("/auth", func(ar chi.Router) {
 			ar.Use(authLimiter.LimitRequests)
