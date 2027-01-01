@@ -17,12 +17,14 @@ import (
 )
 
 const (
-	MaxHTMLBytes = 512 * 1024 // 512 KB head window so heavy React/Next.js music pages keep OG/JSON-LD intact
-	MaxRedirects = 5
-	BotUserAgent = "WhatsApp/2.23.20.0 A"
+	MaxHTMLBytes          = 512 * 1024 // 512 KB head window so heavy React/Next.js music pages keep OG/JSON-LD intact
+	MaxRedirects          = 5
+	BotUserAgent          = "WhatsApp/2.23.20.0 A"
+	CurrentPreviewVersion = 2
 )
 
 type PreviewResult struct {
+	Version     int    `json:"v,omitempty"`
 	URL         string `json:"url"`
 	SiteName    string `json:"site_name"`
 	Title       string `json:"title"`
@@ -110,6 +112,7 @@ func ExtractPreview(ctx context.Context, client *http.Client, rawURL string) (Pr
 	}
 
 	return PreviewResult{
+		Version:     CurrentPreviewVersion,
 		URL:         resolvedCanonical,
 		SiteName:    truncateRunes(siteName, 80),
 		Title:       truncateRunes(firstNonEmpty(title, siteName, finalURL.Hostname()), 180),
@@ -280,6 +283,7 @@ func buildNonHTMLPreview(finalURL *url.URL, ct string, sizeBytes int64) PreviewR
 		desc = fmt.Sprintf("%s · %s", desc, formatSize(sizeBytes))
 	}
 	return PreviewResult{
+		Version:     CurrentPreviewVersion,
 		URL:         finalURL.String(),
 		SiteName:    domain,
 		Title:       truncateRunes(fileName, 160),

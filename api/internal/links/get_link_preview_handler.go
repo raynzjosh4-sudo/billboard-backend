@@ -71,7 +71,7 @@ func (h *LinkPreviewHandler) servePreview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	normKey := normalizePreviewKey(parsed)
-	if cached, hit, _ := h.store.GetCachedPreview(r.Context(), normKey); hit {
+	if cached, hit, _ := h.store.GetCachedPreview(r.Context(), normKey); hit && cached.Version >= CurrentPreviewVersion {
 		httpkit.WriteJSON(w, http.StatusOK, cached)
 		return
 	}

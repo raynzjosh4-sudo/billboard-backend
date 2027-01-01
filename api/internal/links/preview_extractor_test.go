@@ -2,6 +2,7 @@ package links
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -140,5 +141,42 @@ func TestExtractPreview_SupportsNestedMusicJSONNameMetaAndWhatsAppUA(t *testing.
 	}
 	if res.ImageURL != "https://cdn.creamchart.com/artwork/chart-cover.webp" {
 		t.Fatalf("expected name=og:image cover URL, got %q", res.ImageURL)
+	}
+	if res.Version != CurrentPreviewVersion {
+		t.Fatalf("expected Version=%d, got %d", CurrentPreviewVersion, res.Version)
+	}
+}
+
+func TestServePreview_RefreshesStaleExtractorVersion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html><head>
+			<meta property="og:title" content="Fresh Crimchart Track">
+			<meta property="og:image" content="https://cdn.crimchart.com/tracks/cover.jpg">
+		</head></html>`))
+	}))
+	defer srv.Close()
+
+	store := NewMemoryPreviewCacheStore()
+	targetURL := srv.URL + "/post/123"
+	_ = store.SaveCachedPreview(context.Background(), targetURL, PreviewResult{
+		Version: 0,
+		URL:     targetURL,
+		Title:   "Old Generic Shell",
+	}, time.Hour)
+
+	handler := NewLinkPreviewHandler(store, srv.Client())
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/links/preview", nil)
+	handler.servePreview(rec, req, targetURL)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var got PreviewResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if got.Title != "Fresh Crimchart Track" || got.Version != CurrentPreviewVersion || got.ImageURL != "https://cdn.crimchart.com/tracks/cover.jpg" {
+		t.Fatalf("expected stale version 0 cache to refresh, got %+v", got)
 	}
 }
