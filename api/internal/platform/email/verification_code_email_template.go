@@ -44,7 +44,7 @@ func BuildVerificationCodeEmail(recipientEmail, code string, expiresMinutes int)
 			body,
 		),
 		Text: fmt.Sprintf(
-			"Your Billboard verification code is: %s\n\nThis code expires in %d minutes. Keep it private—Billboard will never ask you for it.\n\nIf you didn't request this code, you can safely ignore this email.\n\n— Billboard by Microbond",
+			"Your Billboard verification code is: %s\n\nThis code expires in %d minutes. Keep it private—Billboard will never ask you for it.\n\nIf you didn't request this code, you can safely ignore this email.\n\n— Billboard by AlphaCloudes",
 			code, expiresMinutes,
 		),
 	}

@@ -33,7 +33,7 @@ func BuildWelcomeEmail(recipientEmail, displayName string) EmailMessage {
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;">
         <tr>
           <td align="center" style="border-radius:999px; background-color:#1877F2;">
-            <a href="https://billboard.app" style="display:inline-block; padding:14px 28px; font-size:15px; font-weight:700; color:#FFFFFF; text-decoration:none; border-radius:999px;">Explore Billboard</a>
+            <a href="https://billboard.alphacloudes.com" style="display:inline-block; padding:14px 28px; font-size:15px; font-weight:700; color:#FFFFFF; text-decoration:none; border-radius:999px;">Explore Billboard</a>
           </td>
         </tr>
       </table>
@@ -55,7 +55,7 @@ func BuildWelcomeEmail(recipientEmail, displayName string) EmailMessage {
 			body,
 		),
 		Text: fmt.Sprintf(
-			"Welcome to Billboard, %s!\n\nYour account is ready. Post 24-hour statuses, share voice notes and polls, and connect through live Bells.\n\nIf you didn't create this account, you can safely ignore this email.\n\n— Billboard by Microbond",
+			"Welcome to Billboard, %s!\n\nYour account is ready. Post 24-hour statuses, share voice notes and polls, and connect through live Bells.\n\nVisit https://billboard.alphacloudes.com — if you didn't create this account, you can safely ignore this email.\n\n— Billboard by AlphaCloudes",
 			name,
 		),
 	}

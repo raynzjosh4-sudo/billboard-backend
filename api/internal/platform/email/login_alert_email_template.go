@@ -64,7 +64,7 @@ func BuildLoginAlertEmail(
 			body,
 		),
 		Text: fmt.Sprintf(
-			"Hi %s,\n\nNew sign-in to your Billboard account:\n- Method: %s\n- Device: %s\n- IP: %s\n- Time: %s\n\nIf this wasn't you, open Billboard -> Settings -> Account & Security -> Active Sessions to sign out unfamiliar devices.\n\n— Billboard by Microbond",
+			"Hi %s,\n\nNew sign-in to your Billboard account:\n- Method: %s\n- Device: %s\n- IP: %s\n- Time: %s\n\nIf this wasn't you, open Billboard -> Settings -> Account & Security -> Active Sessions to sign out unfamiliar devices.\n\n— Billboard by AlphaCloudes",
 			displayName, methodLabel, deviceName, ipAddress, whenText,
 		),
 	}

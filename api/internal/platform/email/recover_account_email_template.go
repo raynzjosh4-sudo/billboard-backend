@@ -44,7 +44,7 @@ func BuildRecoverAccountEmail(recipientEmail, code string, expiresMinutes int) E
 			body,
 		),
 		Text: fmt.Sprintf(
-			"We received a request to recover your Billboard account.\n\nYour recovery code is: %s\n\nThis code expires in %d minutes. If you didn't request this, ignore this email—your account remains safe.\n\n— Billboard by Microbond",
+			"We received a request to recover your Billboard account.\n\nYour recovery code is: %s\n\nThis code expires in %d minutes. If you didn't request this, ignore this email—your account remains safe.\n\n— Billboard by AlphaCloudes",
 			code, expiresMinutes,
 		),
 	}

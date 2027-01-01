@@ -49,8 +49,7 @@ func renderBillboardShell(
   </style>
 </head>
 <body class="bb-canvas" style="margin:0; padding:0; background-color:#F2F5F8; -webkit-font-smoothing:antialiased;">
-  <!-- Hidden inbox preview text -->
-  <div style="display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all;">%s&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">%s</div>
 
   <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" class="bb-canvas" style="background-color:#F2F5F8;">
     <tr>
@@ -84,7 +83,7 @@ func renderBillboardShell(
           <tr>
             <td class="bb-muted" style="padding:20px 8px 0 8px; text-align:center; font-size:12px; line-height:18px; color:#6B7A8C;">
               Sent to <span style="color:#4F5E6F; font-weight:600;">%s</span><br />
-              Billboard by Microbond &middot; Share your moment, stay real.
+              Billboard by AlphaCloudes &middot; <a href="https://billboard.alphacloudes.com" style="color:#4F5E6F; text-decoration:underline;">billboard.alphacloudes.com</a>
             </td>
           </tr>
         </table>
