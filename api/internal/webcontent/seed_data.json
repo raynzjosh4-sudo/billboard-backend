@@ -1366,6 +1366,100 @@
       "is_published": true
     },
     {
+      "slug": "child-safety",
+      "doc_type": "safety",
+      "eyebrow": "Child Safety Standards",
+      "title": "Child Sexual Abuse & Exploitation (CSAE) Standards",
+      "subtitle": "Billboard (BillBoard) by AlphaCloudes maintains an absolute zero-tolerance policy against child sexual abuse and exploitation (CSAE) and child sexual abuse material (CSAM).",
+      "effective_date": "January 1, 2027",
+      "last_updated": "January 2, 2027",
+      "version": "1.0",
+      "summary_highlights": [
+        {
+          "label": "App / Developer",
+          "value": "BillBoard · AlphaCloudes"
+        },
+        {
+          "label": "CSAE / CSAM Policy",
+          "value": "Strict Zero Tolerance"
+        },
+        {
+          "label": "Designated Contact",
+          "value": "raynzjosh4@gmail.com"
+        },
+        {
+          "label": "Authority Reporting",
+          "value": "Regional & national law"
+        }
+      ],
+      "contact_email": "raynzjosh4@gmail.com",
+      "sections": [
+        {
+          "id": "zero-tolerance",
+          "heading": "1. Absolute Prohibition of CSAE and CSAM",
+          "paragraphs": [
+            "Billboard (published on Google Play as BillBoard by AlphaCloudes) strictly forbids any form of Child Sexual Abuse and Exploitation (CSAE) or Child Sexual Abuse Material (CSAM) across every surface of the platform — including 24-hour photo, video, text, voice, collage, and poll statuses, profile avatars, usernames, bios, comments, replies, locations, shared links, and Bells.",
+            "Anyone under the age of 18 is strictly protected. Users are prohibited from uploading, storing, requesting, linking to, promoting, or sharing CSAM, non-consensual sexual content involving minors, online grooming, sextortion, predatory solicitation, or child trafficking in any form."
+          ],
+          "bullets": [
+            "Visual or audio CSAM (real, synthetic, AI-generated, illustrated, or altered) results in immediate, permanent account termination.",
+            "Grooming, predatory contact, coerced imagery (sextortion), and sexualization of minors are permanently prohibited.",
+            "Sharing external links, websites, or messaging numbers that direct users to CSAE or CSAM is strictly forbidden."
+          ]
+        },
+        {
+          "id": "age-requirements",
+          "heading": "2. Minimum Age and Teen Privacy Protections",
+          "paragraphs": [
+            "Billboard is intended solely for individuals aged 13 and older (or the higher minimum digital consent age required in your country). Users who fail to meet minimum age requirements or attempt to impersonate minors are removed.",
+            "To reduce unwanted contact, users have granular audience controls before every status and profile interaction: Public, My Followers, Exclude Selected Users, or Close Friends, along with independent controls over who can save/download or reshare statuses and mute or block any account."
+          ],
+          "bullets": []
+        },
+        {
+          "id": "in-app-reporting",
+          "heading": "3. In-App Reporting and User Safety Controls",
+          "paragraphs": [
+            "Billboard enables users to flag and isolate harmful accounts, statuses, and comments directly inside the Android app and via dedicated support channels:"
+          ],
+          "bullets": [
+            "Report statuses in-app: Open the status viewer menu (⋮) and tap Report status to immediately flag content and send a safety signal to Billboard moderation.",
+            "Report comments & replies in-app: Long-press any comment or reply inside the status comments sheet and tap Report comment to immediately hide it and log a moderation report.",
+            "Block or Mute users: Open any creator profile to immediately block all contact, hide their statuses/Bells, and cut off interaction.",
+            "Direct web & email escalation: Report urgent child safety concerns immediately to our designated contact at raynzjosh4@gmail.com (or support@alphacloudes.com)."
+          ]
+        },
+        {
+          "id": "prevention-and-enforcement",
+          "heading": "4. Proactive Safeguards and Immediate Enforcement",
+          "paragraphs": [
+            "AlphaCloudes applies rate limiting, automated spam/velocity controls, safety URL checks, moderation cooling thresholds on flagged statuses, and human safety review to catch and disrupt abusive behavior quickly.",
+            "Although standard statuses and Bells expire automatically in 24 hours, ephemeral expiration never shields violating content from enforcement. Upon detection or receipt of a credible report involving CSAE or CSAM, we immediately remove the media assets from storage, delete the offending status or comment, revoke all active JWT and device refresh tokens, and permanently ban associated accounts and identifiers."
+          ],
+          "bullets": []
+        },
+        {
+          "id": "law-and-authorities",
+          "heading": "5. Compliance with Laws and Reporting to Relevant Authorities",
+          "paragraphs": [
+            "Billboard complies with all applicable local, regional, and national child safety laws and Google Play Child Safety Standards.",
+            "Where required or appropriate upon identifying apparent CSAM or imminent danger to a child, AlphaCloudes preserves relevant account and technical evidence strictly in accordance with law and reports confirmed or suspected CSAM/CSAE incidents to appropriate regional and national law enforcement authorities and clearinghouses (such as NCMEC / national cybercrime and child protection units)."
+          ],
+          "bullets": []
+        },
+        {
+          "id": "designated-contact",
+          "heading": "6. Designated Child Safety Point of Contact",
+          "paragraphs": [
+            "AlphaCloudes has designated a dedicated point of contact ready and able to speak about Billboard's CSAM prevention practices, safety compliance, and urgent content removal requests:",
+            "Primary Child Safety & CSAM Compliance Email: raynzjosh4@gmail.com · Secondary Support / Legal Escalation: support@alphacloudes.com and privacy@alphacloudes.com · Publisher: AlphaCloudes (package com.microbond.billboard, web: https://billboard.alphacloudes.com/child-safety/)."
+          ],
+          "bullets": []
+        }
+      ],
+      "is_published": true
+    },
+    {
       "slug": "delete-account",
       "doc_type": "account",
       "eyebrow": "Account Control",
