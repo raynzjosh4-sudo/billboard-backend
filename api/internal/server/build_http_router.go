@@ -38,6 +38,7 @@ import (
 	"billboard-backent/api/internal/user/avatar"
 	"billboard-backent/api/internal/user/bio"
 	"billboard-backent/api/internal/user/country"
+	"billboard-backent/api/internal/user/deletion"
 	"billboard-backent/api/internal/user/displayname"
 	"billboard-backent/api/internal/user/identities"
 	"billboard-backent/api/internal/user/location"
@@ -66,6 +67,7 @@ type RouterDependencies struct {
 	LinkHTTPClient *http.Client
 	AgentStore     agents.AgentStore
 	WebContent     webcontent.WebContentStore
+	Deletions      deletion.AccountDeletionStore
 	AgentLLM       agents.LLMGenerator
 	EmailOTPs      emailauth.EmailOTPStore
 	PhoneOTPs      phoneauth.PhoneOTPStore
@@ -209,6 +211,13 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 	verifyEmailCode.SetNotificationsStore(notifStore)
 	verifyPhoneCode.SetLoginAlerts(deps.EmailSender, notifStore)
 	userSettings := usersettings.NewUserSettingsHandler(deps.Users, deps.Sessions, socialStore)
+	accountDeletion := deletion.NewAccountDeletionHandler(
+		deps.Users,
+		deps.EmailOTPs,
+		deps.Deletions,
+		deps.EmailSender,
+		deps.Config.DevAllowMockEmail,
+	)
 	listStatuses := statuslist.NewListStatusesHandler(statusStore)
 	statusFeed.SetInteractionHydrator(func(ctx context.Context, viewerID string, groups []statusfeed.FeedAuthorGroup) {
 		ptrs := make([]*statusmodel.Status, 0)
@@ -312,6 +321,12 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 			pub.Get("/help/{slug}", webContentHandler.HandleGetHelpArticle)
 			pub.Get("/docs", webContentHandler.HandleListDocs)
 			pub.Get("/docs/{slug}", webContentHandler.HandleGetDoc)
+			pub.Group(func(delPub chi.Router) {
+				delPub.Use(authLimiter.LimitRequests)
+				delPub.Post("/account-deletion/send-code", accountDeletion.SendWebDeletionCode)
+				delPub.Post("/account-deletion/confirm", accountDeletion.ConfirmWebDeletion)
+				delPub.Post("/account-deletion/request", accountDeletion.SubmitManualRequest)
+			})
 		})
 
 		v1.Route("/auth", func(ar chi.Router) {
@@ -329,6 +344,7 @@ func BuildHTTPRouter(deps RouterDependencies) http.Handler {
 		v1.Group(func(protected chi.Router) {
 			protected.Use(session.RequireAccessToken(deps.Tokens))
 			protected.Get("/me", getMyProfile.GetMyProfile)
+			protected.Delete("/me", accountDeletion.DeleteAuthenticatedAccount)
 			protected.Patch("/me/country", updateCountry.UpdateUserCountry)
 			protected.Patch("/me/display-name", updateDisplayName.UpdateUserDisplayName)
 			protected.Patch("/me/username", updateUsername.UpdateUserUsername)

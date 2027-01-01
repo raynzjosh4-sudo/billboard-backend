@@ -907,7 +907,7 @@
           "paragraphs": [
             "AlphaCloudes employs a combination of user-initiated reports, rate-limiting guardrails, automated safety checks, and human review to enforce these Terms and Community Guidelines. We reserve the right (though not an absolute obligation to monitor every private upload in advance) to remove or restrict access to any status, comment, Bell, username, or profile that violates these Terms, infringes legal rights, or threatens platform safety.",
             "We may temporarily suspend or permanently terminate your account, revoke active JWT/refresh tokens across all devices, block associated authentication identifiers, and disable access immediately — with or without prior warning — where we determine in good faith that you committed serious or repeated violations, created security risks, or exposed AlphaCloudes to legal liability.",
-            "You may terminate this agreement and permanently delete your own account at any time inside the Android app (Settings → Account & security → Delete account) or via our Account Deletion instructions at https://billboard.alphacloudes.com/delete-account."
+            "You may terminate this agreement and permanently delete your own account at any time using our online self-serve Account Deletion portal at https://billboard.alphacloudes.com/delete-account or by contacting privacy@alphacloudes.com."
           ],
           "bullets": []
         },
@@ -1370,54 +1370,54 @@
       "doc_type": "account",
       "eyebrow": "Account Control",
       "title": "Delete Your Billboard Account",
-      "subtitle": "You remain in full control of your Billboard account and data. Remove your account directly inside the Android app or via verified email request.",
+      "subtitle": "You remain in full control of your Billboard account and personal data. Permanently delete your account immediately below using email OTP verification, submit a @username/phone ticket, or email privacy@alphacloudes.com.",
       "effective_date": "January 1, 2027",
       "last_updated": "January 1, 2027",
-      "version": "2.0",
+      "version": "2.1",
       "summary_highlights": [
         {
-          "label": "In-App Path",
-          "value": "Settings → Account & security"
+          "label": "Web Portal",
+          "value": "Instant email OTP deletion"
         },
         {
           "label": "Email Support",
           "value": "privacy@alphacloudes.com"
         },
         {
-          "label": "Scope",
-          "value": "Profile, sessions, statuses, Bells, hashes"
+          "label": "Retention Window",
+          "value": "Max 30 days (encrypted backups)"
         }
       ],
       "contact_email": "privacy@alphacloudes.com",
       "sections": [
         {
-          "id": "in-app",
-          "heading": "Option 1 — Delete Directly Inside the Android App",
+          "id": "web-self-serve",
+          "heading": "Option 1 — Instant Online Deletion (Web Self-Serve)",
           "paragraphs": [
-            "If you currently have access to your signed-in Billboard Android app, you can initiate permanent account removal immediately:"
+            "Whether Billboard is still installed or you have already removed it from your phone, you can permanently delete your account right on this page without reinstalling the app:"
           ],
           "bullets": [
-            "Step 1: Open Billboard and navigate to your Profile tab.",
-            "Step 2: Tap the top-right menu (⋮) and open Settings.",
-            "Step 3: Select Account & security.",
-            "Step 4: Tap Delete account and confirm permanent deletion."
+            "Step 1: Enter the email address linked to your Billboard or Google Sign-In account in the form above.",
+            "Step 2: Tap Send deletion code and check your inbox for the 6-digit verification code (valid for 10 minutes).",
+            "Step 3: Enter the code and confirm permanent removal — your account and active sessions are deleted immediately.",
+            "Step 4 (Phone-only accounts): Switch to the @username / Phone tab to log a verified privacy ticket referencing your handle or phone number."
           ]
         },
         {
           "id": "email-request",
-          "heading": "Option 2 — Delete Without the App (Email Request)",
+          "heading": "Option 2 — Delete Without the Form (Direct Email)",
           "paragraphs": [
-            "If you uninstalled Billboard, lost your phone, or no longer have access to an active session, email privacy@alphacloudes.com with the subject \"Billboard Account Deletion Request\" from your linked email address (or include your @username and linked phone/email for verification).",
-            "Our privacy team will verify ownership to prevent unauthorized third-party deletions and permanently process your deletion request promptly."
+            "If you no longer have access to your inbox, email privacy@alphacloudes.com with the subject \"Billboard Account Deletion Request\" and include your @username alongside your linked email or phone number for ownership verification.",
+            "Our privacy team verifies ownership to block unauthorized third-party deletions and processes confirmed requests promptly."
           ],
           "bullets": []
         },
         {
           "id": "what-is-deleted",
-          "heading": "What Data Is Removed",
+          "heading": "What Data Is Removed vs. Retained",
           "paragraphs": [
-            "Completing account deletion permanently removes your profile information, username reservation, bio, cropped avatar assets, linked sign-in identifiers, follower/following relationships, active device sessions, synced SHA-256 contact hashes, active 24-hour statuses, and pending Bells.",
-            "Note that standard statuses and Bells already auto-expire every 24 hours, and anonymized security/abuse logs required for legal compliance or anti-fraud protection are purged on their scheduled security schedule."
+            "Completing account deletion immediately and permanently removes your profile, @username reservation, bio, avatar metadata, linked sign-in identifiers (Google, email, phone), follower and following lists, active JWT/device sessions, synced SHA-256 contact hashes, active 24-hour statuses, comments, reactions, and pending Bells.",
+            "Partial or temporary retention: encrypted PostgreSQL backups and anonymized anti-abuse/audit receipts (which do not store your public profile or statuses) expire automatically on a rolling schedule within 30 days."
           ],
           "bullets": []
         }
@@ -1490,7 +1490,7 @@
           {
             "category": "Account",
             "question": "How do I delete my Billboard account?",
-            "answer": "Open Settings → Account & security → Delete account in the Android app, or follow the verified email removal process on our Delete Account page."
+            "answer": "Visit https://billboard.alphacloudes.com/delete-account to verify your linked email with a 6-digit code for instant permanent deletion, submit a @username/phone ticket, or write to privacy@alphacloudes.com."
           }
         ]
       },

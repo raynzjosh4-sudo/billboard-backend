@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"billboard-backent/api/internal/platform/db"
@@ -130,11 +131,58 @@ func (s *PostgresUserStore) UpsertPhoneUser(ctx context.Context, phoneE164, coun
 }
 
 func (s *PostgresUserStore) GetUserByID(ctx context.Context, userID string) (User, error) {
+	return s.getUserWhere(ctx, "id = $1", userID)
+}
+
+func (s *PostgresUserStore) GetUserByEmail(ctx context.Context, emailAddress string) (User, error) {
+	clean := strings.ToLower(strings.TrimSpace(emailAddress))
+	if clean == "" {
+		return User{}, db.ErrNotFound
+	}
+	return s.getUserWhere(ctx, "LOWER(email) = $1", clean)
+}
+
+func (s *PostgresUserStore) GetUserByUsername(ctx context.Context, username string) (User, error) {
+	clean := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(username)), "@")
+	if clean == "" {
+		return User{}, db.ErrNotFound
+	}
+	return s.getUserWhere(ctx, "LOWER(username) = $1", clean)
+}
+
+func (s *PostgresUserStore) GetUserByPhone(ctx context.Context, phoneE164 string) (User, error) {
+	clean := strings.TrimSpace(phoneE164)
+	if clean == "" {
+		return User{}, db.ErrNotFound
+	}
+	return s.getUserWhere(ctx, "phone = $1", clean)
+}
+
+func (s *PostgresUserStore) DeleteUserByID(ctx context.Context, userID string) (User, error) {
+	var u User
+	err := scanUserRow(s.pool.QueryRow(ctx, `
+		DELETE FROM users
+		WHERE id = $1
+		RETURNING `+userSelectCols,
+		userID,
+	), &u)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, db.ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	u.HasGoogle = u.GoogleSub != ""
+	return u, nil
+}
+
+func (s *PostgresUserStore) getUserWhere(ctx context.Context, condition string, arg any) (User, error) {
 	var u User
 	err := scanUserRow(s.pool.QueryRow(ctx, `
 		SELECT `+userSelectCols+`
-		FROM users WHERE id = $1
-	`, userID), &u)
+		FROM users WHERE `+condition+`
+		LIMIT 1
+	`, arg), &u)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, db.ErrNotFound
 	}

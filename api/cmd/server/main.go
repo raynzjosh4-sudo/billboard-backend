@@ -26,6 +26,7 @@ import (
 	statusinteractions "billboard-backent/api/internal/status/interactions"
 	statusmodel "billboard-backent/api/internal/status/model"
 	"billboard-backent/api/internal/user/profile"
+	"billboard-backent/api/internal/user/deletion"
 	"billboard-backent/api/internal/webcontent"
 )
 
@@ -51,6 +52,7 @@ func main() {
 		linkStore     links.PreviewCacheStore
 		agentStore      agents.AgentStore
 		webContentStore webcontent.WebContentStore
+		deletionStore   deletion.AccountDeletionStore
 		otpStore        emailauth.EmailOTPStore
 		phoneOTPs    phoneauth.PhoneOTPStore
 		flusher      *counters.CounterFlusher
@@ -111,6 +113,11 @@ func main() {
 			log.Error("web_content_schema_init_failed", "error", err.Error())
 			os.Exit(1)
 		}
+		pgDeletions := deletion.NewPostgresAccountDeletionStore(pool)
+		if err := pgDeletions.EnsureSchema(context.Background()); err != nil {
+			log.Error("account_deletion_schema_init_failed", "error", err.Error())
+			os.Exit(1)
+		}
 		userStore = pgUsers
 		sessionStore = session.NewPostgresSessionStore(pool)
 		statusStore = pgStatus
@@ -123,6 +130,7 @@ func main() {
 		linkStore = pgLinks
 		agentStore = pgAgents
 		webContentStore = pgWebContent
+		deletionStore = pgDeletions
 		otpStore = emailauth.NewPostgresEmailOTPStore(pool)
 		phoneOTPs = phoneauth.NewPostgresPhoneOTPStore(pool)
 		pingDB = pool.Ping
@@ -141,6 +149,7 @@ func main() {
 		linkStore = links.NewMemoryPreviewCacheStore()
 		agentStore = agents.NewMemoryAgentStore()
 		webContentStore = webcontent.NewMemoryWebContentStore()
+		deletionStore = deletion.NewMemoryAccountDeletionStore()
 		otpStore = emailauth.NewMemoryEmailOTPStore()
 		phoneOTPs = phoneauth.NewMemoryPhoneOTPStore()
 		closeDB = func() {}
@@ -196,6 +205,7 @@ func main() {
 		Links:          linkStore,
 		AgentStore:     agentStore,
 		WebContent:     webContentStore,
+		Deletions:      deletionStore,
 		EmailOTPs:      otpStore,
 		PhoneOTPs:      phoneOTPs,
 		Tokens:         tokens,

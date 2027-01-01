@@ -310,6 +310,68 @@ func (s *MemoryUserStore) FindUserByUsername(handle string) (User, bool) {
 	return User{}, false
 }
 
+func (s *MemoryUserStore) GetUserByEmail(_ context.Context, emailAddress string) (User, error) {
+	clean := strings.ToLower(strings.TrimSpace(emailAddress))
+	if clean == "" {
+		return User{}, db.ErrNotFound
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for emailKey, uid := range s.usersByEmail {
+		if strings.ToLower(emailKey) == clean {
+			if u, ok := s.usersByID[uid]; ok {
+				return u, nil
+			}
+		}
+	}
+	return User{}, db.ErrNotFound
+}
+
+func (s *MemoryUserStore) GetUserByUsername(_ context.Context, username string) (User, error) {
+	if u, ok := s.FindUserByUsername(username); ok {
+		return u, nil
+	}
+	return User{}, db.ErrNotFound
+}
+
+func (s *MemoryUserStore) GetUserByPhone(_ context.Context, phoneE164 string) (User, error) {
+	clean := strings.TrimSpace(phoneE164)
+	if clean == "" {
+		return User{}, db.ErrNotFound
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if uid, ok := s.usersByPhone[clean]; ok {
+		if u, found := s.usersByID[uid]; found {
+			return u, nil
+		}
+	}
+	return User{}, db.ErrNotFound
+}
+
+func (s *MemoryUserStore) DeleteUserByID(_ context.Context, userID string) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.usersByID[userID]
+	if !ok {
+		return User{}, db.ErrNotFound
+	}
+	delete(s.usersByID, userID)
+	if u.GoogleSub != "" {
+		delete(s.usersBySub, u.GoogleSub)
+	}
+	if u.Email != "" {
+		delete(s.usersByEmail, u.Email)
+	}
+	if u.Phone != "" {
+		delete(s.usersByPhone, u.Phone)
+	}
+	if u.Username != "" {
+		delete(s.usernames, strings.ToLower(u.Username))
+	}
+	return u, nil
+}
+
 func (s *MemoryUserStore) uniqueUsernameLocked(base string) string {
 	if _, exists := s.usernames[base]; !exists {
 		return base

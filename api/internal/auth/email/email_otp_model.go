@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	PurposeLogin     = "login"
-	PurposeRecovery  = "recovery"
-	OTPExpiresMin    = 10
-	OTPCooldown      = 30 * time.Second
-	MaxVerifyTries   = 5
+	PurposeLogin         = "login"
+	PurposeRecovery      = "recovery"
+	PurposeDeleteAccount = "delete_account"
+	OTPExpiresMin        = 10
+	OTPCooldown          = 30 * time.Second
+	MaxVerifyTries       = 5
 )
 
 type EmailOTPRecord struct {
